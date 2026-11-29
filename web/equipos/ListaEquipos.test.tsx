@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { fechaLarga, ListaEquipos } from "./ListaEquipos.js";
 
@@ -58,5 +58,42 @@ describe("pantalla Equipos", () => {
     render(<ListaEquipos sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
     expect(screen.queryByText("Portátil 07")).toBeNull();
+  });
+
+  it("apunta la devolución con el token de la sesión y el equipo pasa a no prestado", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? respuesta([{ id: "e1", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-12-15" }])
+          : respuesta({ id: "e1", nombre: "Portátil 07", prestado: false }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<ListaEquipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Devolver Portátil 07" }));
+    expect(await screen.findByText("No prestado")).toBeTruthy();
+    expect(screen.queryByText("Ana Pérez")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Devolver Portátil 07" })).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-ana" } });
+  });
+
+  it("no ofrece devolver un equipo que no está prestado", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([{ id: "e2", nombre: "Proyector sala 2", prestado: false }])));
+    render(<ListaEquipos sesion={SESION} />);
+    expect(await screen.findByText("Proyector sala 2")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it.each(["El equipo no está prestado", "No existe el equipo"])("si la devolución falla enseña «%s» tal cual", async (mensaje) => {
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? respuesta([{ id: "e1", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-12-15" }])
+          : respuesta({ error: mensaje }, mensaje === "No existe el equipo" ? 404 : 409),
+      ),
+    );
+    render(<ListaEquipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Devolver Portátil 07" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
   });
 });
