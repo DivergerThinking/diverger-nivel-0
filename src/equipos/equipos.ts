@@ -57,6 +57,24 @@ export class PrestamoIncompleto extends Error {
   }
 }
 
+/** La fecha de devolución no es un texto AAAA-MM-DD de un día que existe. */
+export class FechaInvalida extends Error {
+  constructor() {
+    super("La fecha de devolución no es válida");
+    this.name = "FechaInvalida";
+  }
+}
+
+/** Un texto AAAA-MM-DD es válido si el día existe en el calendario; una fecha pasada también lo es. */
+export function esFechaReal(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(0);
+  fecha.setUTCFullYear(anio, mes - 1, dia);
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
 /** No hay ningún equipo con ese id. */
 export class EquipoInexistente extends Error {
   constructor() {
@@ -75,7 +93,7 @@ export class EquipoYaPrestado extends Error {
 
 /**
  * Apunta el préstamo de un equipo a una persona hasta la fecha de devolución. Sin persona o sin fecha lanza
- * PrestamoIncompleto, con un id que no existe EquipoInexistente y con un equipo ya prestado EquipoYaPrestado; en los
+ * PrestamoIncompleto, con una fecha que no existe o no es AAAA-MM-DD FechaInvalida, con un id que no existe EquipoInexistente y con un equipo ya prestado EquipoYaPrestado; en los
  * tres casos no guarda nada. La lectura y la escritura van en una transacción para que dos préstamos a la vez del
  * mismo equipo no pasen los dos.
  */
@@ -88,6 +106,7 @@ export async function prestarEquipo(
   if (typeof persona !== "string" || persona.trim() === "" || typeof devolucion !== "string" || devolucion.trim() === "") {
     throw new PrestamoIncompleto();
   }
+  if (!esFechaReal(devolucion.trim())) throw new FechaInvalida();
   return almacen.transaccion(async (tx) => {
     const equipo = await tx.obtener<Equipo>(COLECCION_EQUIPOS, id);
     if (!equipo) throw new EquipoInexistente();

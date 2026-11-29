@@ -61,6 +61,28 @@ describe("pantalla Apuntar préstamo", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("con una fecha pasada apunta el préstamo y enseña la fecha de devolución tal cual", async () => {
+    servidor(respuesta({ id: "e1", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2020-11-20" }, 201));
+    render(<PrestamoEquipo sesion={SESION} />);
+    await elegirEquipo("Portátil 07");
+    fireEvent.change(screen.getByLabelText("Persona"), { target: { value: "Ana Pérez" } });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2020-11-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apuntar préstamo" }));
+    expect(await screen.findByText("Portátil 07: prestado a Ana Pérez hasta el 20 de noviembre de 2020")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("con una fecha que la API rechaza enseña «La fecha de devolución no es válida» tal cual y ningún préstamo", async () => {
+    servidor(respuesta({ error: "La fecha de devolución no es válida" }, 400));
+    render(<PrestamoEquipo sesion={SESION} />);
+    await elegirEquipo("Portátil 07");
+    fireEvent.change(screen.getByLabelText("Persona"), { target: { value: "Ana Pérez" } });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-02-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apuntar préstamo" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución no es válida");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("con un equipo ya prestado enseña «El equipo ya está prestado» tal cual y ningún préstamo", async () => {
     servidor(respuesta({ error: "El equipo ya está prestado" }, 409));
     render(<PrestamoEquipo sesion={SESION} />);

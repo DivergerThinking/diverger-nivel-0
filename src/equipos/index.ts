@@ -6,6 +6,7 @@ import {
   crearEquipo,
   EquipoInexistente,
   EquipoYaPrestado,
+  FechaInvalida,
   listarEquipos,
   NombreFaltante,
   NombreRepetido,
@@ -39,7 +40,7 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       const equipo = await prestarEquipo(almacen, peticion.params.id, persona, devolucion);
       return await respuesta.code(201).send(equipo);
     } catch (motivo) {
-      if (motivo instanceof PrestamoIncompleto) return respuesta.code(400).send({ error: motivo.message });
+      if (motivo instanceof PrestamoIncompleto || motivo instanceof FechaInvalida) return respuesta.code(400).send({ error: motivo.message });
       if (motivo instanceof EquipoInexistente) return respuesta.code(404).send({ error: motivo.message });
       if (motivo instanceof EquipoYaPrestado) return respuesta.code(409).send({ error: motivo.message });
       throw motivo;
