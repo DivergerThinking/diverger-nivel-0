@@ -68,6 +68,55 @@ describe("crearEquipo", () => {
   );
 });
 
+describe("crearEquipo con el nombre repetido", () => {
+  it("con otro nombre, aunque empiece igual, da de alta los dos equipos", async () => {
+    const almacen = almacenEnMemoria();
+    await crearEquipo(almacen, "Portátil 07");
+    await crearEquipo(almacen, "Portátil 07 bis");
+    expect((await listarEquipos(almacen)).map((e) => e.nombre)).toEqual(["Portátil 07", "Portátil 07 bis"]);
+  });
+
+  it.each([[" portátil 07 "], ["PORTÁTIL 07"], ["Portátil 07"]])(
+    "con el nombre «%s» lanza «Ya hay un equipo con ese nombre» y la lista sigue con un solo equipo",
+    async (nombre) => {
+      const almacen = almacenEnMemoria();
+      const primero = await crearEquipo(almacen, "Portátil 07");
+      await expect(crearEquipo(almacen, nombre)).rejects.toThrow("Ya hay un equipo con ese nombre");
+      expect(await listarEquipos(almacen)).toEqual([primero]);
+    },
+  );
+
+  it("dos altas a la vez con el mismo nombre solo crean un equipo", async () => {
+    const almacen = almacenEnMemoria();
+    const resultados = await Promise.allSettled([crearEquipo(almacen, "Proyector"), crearEquipo(almacen, " proyector")]);
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await listarEquipos(almacen)).toHaveLength(1);
+  });
+});
+
+describe("POST /api/equipos con el nombre repetido", () => {
+  it("responde 409 «Ya hay un equipo con ese nombre» y no crea ningún equipo", async () => {
+    const almacen = almacenEnMemoria();
+    const primero = await crearEquipo(almacen, "Portátil 07");
+    app = Fastify();
+    await app.register(rutas, { almacen });
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "PORTÁTIL 07" } });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "Ya hay un equipo con ese nombre" });
+    expect(await listarEquipos(almacen)).toEqual([primero]);
+  });
+
+  it("con otro nombre responde 201 y los dos equipos quedan en la lista", async () => {
+    const almacen = almacenEnMemoria();
+    await crearEquipo(almacen, "Portátil 07");
+    app = Fastify();
+    await app.register(rutas, { almacen });
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Portátil 07 bis" } });
+    expect(respuesta.statusCode).toBe(201);
+    expect(await listarEquipos(almacen)).toHaveLength(2);
+  });
+});
+
 describe("POST /api/equipos", () => {
   it("responde 201 con el id, el nombre y prestado false, y el equipo queda en la lista", async () => {
     const almacen = almacenEnMemoria();

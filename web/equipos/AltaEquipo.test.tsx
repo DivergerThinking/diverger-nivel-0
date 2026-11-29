@@ -30,6 +30,15 @@ describe("pantalla Alta de equipo", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("con un nombre repetido enseña «Ya hay un equipo con ese nombre» tal cual y ningún equipo creado", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Ya hay un equipo con ese nombre" }, 409)));
+    render(<AltaEquipo sesion={SESION} />);
+    fireEvent.change(screen.getByLabelText("Nombre del equipo"), { target: { value: " portátil 07 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Dar de alta" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Ya hay un equipo con ese nombre");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("con el nombre vacío enseña «Falta el nombre del equipo» tal cual y ningún equipo creado", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Falta el nombre del equipo" }, 400)));
     render(<AltaEquipo sesion={SESION} />);

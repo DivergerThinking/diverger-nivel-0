@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { crearEquipo, listarEquipos, NombreFaltante } from "./equipos.js";
+import { crearEquipo, listarEquipos, NombreFaltante, NombreRepetido } from "./equipos.js";
 
 export { crearEquipo, listarEquipos, type Equipo } from "./equipos.js";
 
@@ -18,6 +18,7 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       return await respuesta.code(201).send(equipo);
     } catch (motivo) {
       if (motivo instanceof NombreFaltante) return respuesta.code(400).send({ error: motivo.message });
+      if (motivo instanceof NombreRepetido) return respuesta.code(409).send({ error: motivo.message });
       throw motivo;
     }
   });
