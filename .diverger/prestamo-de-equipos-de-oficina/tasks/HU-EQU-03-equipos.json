@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-EQU-03-equipos",
   "title": "Equipos: ver los equipos y a quién están prestados (HU-EQU-03)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-EQU-03",
   "context": "equipos",
   "modules": ["src/equipos", "web/equipos"],
