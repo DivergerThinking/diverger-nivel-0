@@ -49,6 +49,55 @@ export async function crearEquipo(almacen: Pick<Almacen, "transaccion">, nombre:
   return equipo;
 }
 
+/** Falta la persona o la fecha de devolución del préstamo, o no son texto. */
+export class PrestamoIncompleto extends Error {
+  constructor() {
+    super("Faltan la persona o la fecha de devolución");
+    this.name = "PrestamoIncompleto";
+  }
+}
+
+/** No hay ningún equipo con ese id. */
+export class EquipoInexistente extends Error {
+  constructor() {
+    super("No existe el equipo");
+    this.name = "EquipoInexistente";
+  }
+}
+
+/** El equipo ya tiene un préstamo apuntado. */
+export class EquipoYaPrestado extends Error {
+  constructor() {
+    super("El equipo ya está prestado");
+    this.name = "EquipoYaPrestado";
+  }
+}
+
+/**
+ * Apunta el préstamo de un equipo a una persona hasta la fecha de devolución. Sin persona o sin fecha lanza
+ * PrestamoIncompleto, con un id que no existe EquipoInexistente y con un equipo ya prestado EquipoYaPrestado; en los
+ * tres casos no guarda nada. La lectura y la escritura van en una transacción para que dos préstamos a la vez del
+ * mismo equipo no pasen los dos.
+ */
+export async function prestarEquipo(
+  almacen: Pick<Almacen, "transaccion">,
+  id: string,
+  persona: unknown,
+  devolucion: unknown,
+): Promise<Equipo> {
+  if (typeof persona !== "string" || persona.trim() === "" || typeof devolucion !== "string" || devolucion.trim() === "") {
+    throw new PrestamoIncompleto();
+  }
+  return almacen.transaccion(async (tx) => {
+    const equipo = await tx.obtener<Equipo>(COLECCION_EQUIPOS, id);
+    if (!equipo) throw new EquipoInexistente();
+    if (equipo.prestado) throw new EquipoYaPrestado();
+    const prestado: Equipo = { ...equipo, prestado: true, persona: persona.trim(), devolucion: devolucion.trim() };
+    tx.guardar(COLECCION_EQUIPOS, id, prestado);
+    return prestado;
+  });
+}
+
 /** Los equipos de la oficina, por nombre; los prestados llevan también persona y devolución. */
 export async function listarEquipos(almacen: Pick<Almacen, "listar">): Promise<Equipo[]> {
   const equipos = await almacen.listar<Equipo>(COLECCION_EQUIPOS);
