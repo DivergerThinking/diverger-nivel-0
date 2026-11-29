@@ -4,7 +4,9 @@ import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import {
   crearEquipo,
+  devolverEquipo,
   EquipoInexistente,
+  EquipoNoPrestado,
   EquipoYaPrestado,
   FechaInvalida,
   listarEquipos,
@@ -14,7 +16,7 @@ import {
   prestarEquipo,
 } from "./equipos.js";
 
-export { crearEquipo, listarEquipos, prestarEquipo, type Equipo } from "./equipos.js";
+export { crearEquipo, devolverEquipo, listarEquipos, prestarEquipo, type Equipo } from "./equipos.js";
 
 /** Rutas del contrato spec/contextos/equipos/api.openapi.json. La sesión la comprueba el servidor antes de llegar aquí. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
@@ -43,6 +45,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       if (motivo instanceof PrestamoIncompleto || motivo instanceof FechaInvalida) return respuesta.code(400).send({ error: motivo.message });
       if (motivo instanceof EquipoInexistente) return respuesta.code(404).send({ error: motivo.message });
       if (motivo instanceof EquipoYaPrestado) return respuesta.code(409).send({ error: motivo.message });
+      throw motivo;
+    }
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (peticion, respuesta) => {
+    try {
+      return await devolverEquipo(almacen, peticion.params.id);
+    } catch (motivo) {
+      if (motivo instanceof EquipoInexistente) return respuesta.code(404).send({ error: motivo.message });
+      if (motivo instanceof EquipoNoPrestado) return respuesta.code(409).send({ error: motivo.message });
       throw motivo;
     }
   });

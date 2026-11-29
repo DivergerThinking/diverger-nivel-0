@@ -117,6 +117,30 @@ export async function prestarEquipo(
   });
 }
 
+/** El equipo no tiene ningún préstamo apuntado. */
+export class EquipoNoPrestado extends Error {
+  constructor() {
+    super("El equipo no está prestado");
+    this.name = "EquipoNoPrestado";
+  }
+}
+
+/**
+ * Apunta la devolución de un equipo: pasa a no prestado, sin persona ni fecha de devolución. Con un id que no
+ * existe lanza EquipoInexistente y con un equipo que no está prestado EquipoNoPrestado; en los dos casos no guarda
+ * nada. La lectura y la escritura van en una transacción para que dos devoluciones a la vez no pasen las dos.
+ */
+export async function devolverEquipo(almacen: Pick<Almacen, "transaccion">, id: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await tx.obtener<Equipo>(COLECCION_EQUIPOS, id);
+    if (!equipo) throw new EquipoInexistente();
+    if (!equipo.prestado) throw new EquipoNoPrestado();
+    const devuelto: Equipo = { id: equipo.id, nombre: equipo.nombre, prestado: false };
+    tx.guardar(COLECCION_EQUIPOS, id, devuelto);
+    return devuelto;
+  });
+}
+
 /** Los equipos de la oficina, por nombre; los prestados llevan también persona y devolución. */
 export async function listarEquipos(almacen: Pick<Almacen, "listar">): Promise<Equipo[]> {
   const equipos = await almacen.listar<Equipo>(COLECCION_EQUIPOS);

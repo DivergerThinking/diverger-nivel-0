@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, EtiquetaEstado, Tabla } from "../kit/index.js";
+import { Aviso, Boton, EtiquetaEstado, Tabla } from "../kit/index.js";
 
 interface Equipo {
   id: string;
@@ -46,6 +46,17 @@ export function ListaEquipos({ sesion }: { sesion: Sesion }) {
       });
   }, [sesion]);
 
+  const devolver = (id: string) => {
+    setError(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(id)}/devolucion`, { metodo: "POST" })
+      .then((devuelto) => {
+        setEquipos((actuales) => actuales?.map((e) => (e.id === devuelto.id ? devuelto : e)) ?? null);
+      })
+      .catch((motivo: unknown) => {
+        setError(motivo instanceof Error ? motivo.message : String(motivo));
+      });
+  };
+
   return (
     <section aria-labelledby="equipos-lista">
       <h2 id="equipos-lista">Equipos</h2>
@@ -58,6 +69,7 @@ export function ListaEquipos({ sesion }: { sesion: Sesion }) {
             { id: "estado", titulo: "Estado" },
             { id: "persona", titulo: "Persona" },
             { id: "devolucion", titulo: "Devolución" },
+            { id: "accion", titulo: "Acción" },
           ]}
           filas={equipos.map((equipo) => ({
             id: equipo.id,
@@ -65,6 +77,7 @@ export function ListaEquipos({ sesion }: { sesion: Sesion }) {
             estado: <EtiquetaEstado texto={equipo.prestado ? "Prestado" : "No prestado"} tono={equipo.prestado ? "error" : "exito"} />,
             persona: equipo.prestado ? (equipo.persona ?? "") : "",
             devolucion: equipo.prestado && equipo.devolucion ? fechaLarga(equipo.devolucion) : "",
+            accion: equipo.prestado ? <Boton alPulsar={() => { devolver(equipo.id); }}>{`Devolver ${equipo.nombre}`}</Boton> : "",
           }))}
           vacia="Todavía no hay equipos"
         />
