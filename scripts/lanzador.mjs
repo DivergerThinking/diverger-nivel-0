@@ -92,8 +92,10 @@ export async function quienLanzo({ api, repo, ejecucion, iniciativa, pr }) {
 }
 
 /**
- * La ejecución de diverger-plan.yml del push de la rama del plan de `iniciativa` (plan/<iniciativa>, o con el sufijo
+ * La ejecución de diverger-plan.yml que abrió la PR del plan de `iniciativa` (plan/<iniciativa>, o con el sufijo
  * numérico que da el núcleo cuando esa rama ya existía), la última anterior al bucle. Su actor es quien subió la rama.
+ * Desde harness#1153 la lanza launch_unattended en la rama base (workflow_dispatch), y la rama del plan es su entrada,
+ * que da su título «diverger-plan <rama>»; antes corría con el push de la rama (head_branch), y se siguen aceptando.
  * Lanza un Error si no hay ninguna: un bucle lanzado con el GITHUB_TOKEN sin un plan subido antes no es de nadie.
  */
 async function quienSubioElPlan({ api, repo, iniciativa, bucle }) {
@@ -103,9 +105,12 @@ async function quienSubioElPlan({ api, repo, iniciativa, bucle }) {
   const base = `plan/${iniciativa}`;
   const esDelPlan = (rama) => rama === base || (rama.startsWith(`${base}-`) && /^[0-9]+$/.test(rama.slice(base.length + 1)));
   const { workflow_runs: planes = [] } = await api(
-    `repos/${repo}/actions/workflows/diverger-plan.yml/runs?event=push&per_page=100&created=${encodeURIComponent(`<=${bucle.created_at}`)}`);
-  const subidas = planes.filter((p) => ruta(p.path) === WORKFLOW_PLAN && p.event === "push"
-    && esDelPlan(p.head_branch ?? "") && Date.parse(p.created_at) <= inicio)
+    `repos/${repo}/actions/workflows/diverger-plan.yml/runs?per_page=100&created=${encodeURIComponent(`<=${bucle.created_at}`)}`);
+  const ramaDe = (p) => p.event === "push" ? p.head_branch ?? ""
+    : p.event === "workflow_dispatch" && (p.display_title ?? "").startsWith("diverger-plan ")
+      ? p.display_title.slice("diverger-plan ".length) : "";
+  const subidas = planes.filter((p) => ruta(p.path) === WORKFLOW_PLAN && esDelPlan(ramaDe(p))
+    && Date.parse(p.created_at) <= inicio)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   if (!subidas.length) {
     throw new Error(`El bucle ${bucle.id} de ${iniciativa} se lanzó al integrarse un plan, `
