@@ -1,5 +1,6 @@
 // La PR del plan de una iniciativa (harness#711): la forma de diverger-plan.yml, que la abre con la identidad del
-// harness al llegar el push de plan/<iniciativa> y lanza el bucle al integrarse, y el paso que decide si lo lanza,
+// harness cuando launch_unattended lo lanza en la rama base con la rama plan/<iniciativa> (harness#1153) y lanza el
+// bucle al integrarse, y el paso que decide si lo lanza,
 // ejecutado con un gh de mentira.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +26,7 @@ interface Paso {
 interface Job { if: string; permissions: Record<string, string>; env: Record<string, string>; steps: Paso[] }
 
 const WF = parse(TEXTO) as {
-  on: { push: { branches: string[] }; pull_request: { types: string[] } };
+  on: { push?: { branches: string[] }; workflow_dispatch: { inputs: Record<string, { required: boolean }> }; pull_request: { types: string[] } };
   permissions: Record<string, string>;
   jobs: Record<string, Job>;
 };
@@ -34,11 +35,14 @@ const ABRIR = WF.jobs.abrir ?? VACIO;
 const LANZAR = WF.jobs.lanzar ?? VACIO;
 
 describe("forma de diverger-plan.yml", () => {
-  it("abre la PR con el push de una rama plan/ y lanza con la PR integrada desde una rama plan/ del mismo repositorio", () => {
-    expect(WF.on.push.branches).toEqual(["plan/**"]);
+  it("abre la PR lanzado en la rama base con la rama como entrada, nunca con un push, y lanza con la PR integrada", () => {
+    // Con un push, GitHub ejecutaría el workflow de la rama subida, con la clave de la App (harness#1153).
+    expect(WF.on.push).toBeUndefined();
+    expect(WF.on.workflow_dispatch.inputs.rama?.required).toBe(true);
     expect(WF.on.pull_request.types).toEqual(["closed"]);
-    expect(ABRIR.if).toContain("github.event_name == 'push'");
-    expect(ABRIR.if).toContain("github.event.deleted == false");
+    expect(ABRIR.if).toBe("github.event_name == 'workflow_dispatch'");
+    expect(ABRIR.env.RAMA).toBe("${{ inputs.rama }}");
+    expect(TEXTO).toContain('[ "$LANZADO_EN" = "$BASE" ]');
     expect(LANZAR.if).toContain("github.event.pull_request.merged == true");
     expect(LANZAR.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
     expect(LANZAR.if).toContain("startsWith(github.event.pull_request.head.ref, 'plan/')");

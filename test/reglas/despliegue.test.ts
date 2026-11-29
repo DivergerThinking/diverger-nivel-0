@@ -242,10 +242,14 @@ describe("la clave de la App solo en el environment diverger-app", () => {
   );
   const BLOQUE_APP = /^ {4}environment:\n {6}name: diverger-app\n {6}deployment: false$/m;
 
-  // El job abrir de diverger-plan.yml corre con el push de una rama plan/**, no en main, así que no puede estar en
-  // diverger-app. Mientras sea así, clave-app de titular.ps1 deja el secreto del repositorio y la G2 sigue abierta en
-  // los niveles: se cierra cuando ese job se lance desde main (harness#660, harness#711).
-  const FUERA_DEL_ENTORNO = ["diverger-plan.yml/abrir"];
+  // Ningún job usa la clave fuera de diverger-app: el job abrir de diverger-plan.yml corría con el push de una rama
+  // plan/**, con la versión del workflow de esa rama, y desde harness#1153 se lanza en la rama base.
+  it("diverger-plan.yml no se dispara con el push de una rama, que ejecutaría el workflow de esa rama", () => {
+    const texto = workflows.find(({ nombre }) => nombre === "diverger-plan.yml")?.texto ?? "";
+    expect(texto, "diverger-plan.yml").not.toBe("");
+    expect(texto).not.toMatch(/^ {2}push:/m);
+    expect(texto).toMatch(/^ {2}workflow_dispatch:/m);
+  });
 
   it("los jobs que piden el token de la App son los del bucle y su análisis, el worker, la tarjeta y el plan", () => {
     const conClave = todos.filter(({ cuerpo }) => cuerpo.includes("secrets.DIVERGER_HARNESS_APP_KEY"));
@@ -256,7 +260,6 @@ describe("la clave de la App solo en el environment diverger-app", () => {
 
   it("cada job que usa la clave de la App declara el environment diverger-app sin crear un despliegue", () => {
     for (const { nombre, job, cuerpo } of todos.filter(({ cuerpo }) => cuerpo.includes("secrets.DIVERGER_HARNESS_APP_KEY"))) {
-      if (FUERA_DEL_ENTORNO.includes(`${nombre}/${job}`)) continue;
       expect(cuerpo, `${nombre}/${job}`).toMatch(BLOQUE_APP);
     }
   });

@@ -1,24 +1,35 @@
 name: diverger-plan
-run-name: diverger-plan ${{ github.event.pull_request.head.ref || github.ref_name }}
+run-name: diverger-plan ${{ github.event.pull_request.head.ref || inputs.rama }}
 
 # La PR del plan de una iniciativa (harness#711). El bucle desatendido y sus workers leen el plan (las tareas, spec/ y
 # tests/aceptacion/) de la rama base, así que tiene que integrarse antes de lanzar. La rama plan/<iniciativa> la sube
 # launch_unattended del núcleo desde la sesión de la persona, con su commit y sus trailers. Aquí pasan dos cosas:
 #
-# - Al llegar el push, la identidad del harness abre la PR y activa el auto-merge. Si la abriera la persona, no podría
+# - Cuando launch_unattended lo lanza en la rama base, después de subir la rama, la identidad del harness abre la PR y
+#   activa el auto-merge. Si la abriera la persona, no podría
 #   aprobarla: trae tests/aceptacion/, que CODEOWNERS reserva a sus propietarios, y GitHub no deja aprobar una PR
 #   propia. Acababa integrándola un administrador saltándose la regla, justo en la PR que crea la suite.
 # - Al integrarse la PR, se lanza el bucle de la iniciativa, sin que nadie tenga que volver a pedirlo. Solo si el commit
 #   del plan lleva el trailer «Diverger-Lanzar: <iniciativa>», que pone launch_unattended: es la persona quien pidió
 #   lanzar, con el permiso que Claude Code le pide para esa herramienta. Una rama plan/ subida a mano no lanza nada.
 #
+# Se lanza en la rama base y no con el push de plan/** (harness#1153). Con un push, GitHub ejecuta la versión del
+# workflow que viene en la rama subida: quien tuviera escritura podía subir una rama plan/x con este fichero cambiado y
+# llevarse la clave de la App, con la que se firman tokens de todos los repositorios donde está instalada. Así, el job
+# que abre la PR corre siempre con el workflow de la rama base y puede estar en el environment diverger-app, que solo
+# admite main: una rama con el workflow cambiado no ejecuta nada con la clave.
+#
 # No ejecuta nada de la rama: no hay checkout. La rama y el login llegan de fuera, se comprueban antes de usarlos y
 # nunca se pegan en un script. El token de la App solo escribe contenido y PR de este repositorio, como el del worker;
 # el bucle se lanza con el GITHUB_TOKEN del job, que es lo único que necesita Actions de escritura.
 
 on:
-  push:
-    branches: ["plan/**"]
+  workflow_dispatch:
+    inputs:
+      rama:
+        description: "Rama del plan que subió launch_unattended (plan/<iniciativa>)"
+        required: true
+        type: string
   pull_request:
     types: [closed]
 
@@ -26,13 +37,17 @@ permissions: {}
 
 jobs:
   abrir:
-    if: github.event_name == 'push' && github.event.deleted == false
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
+    environment:
+      name: diverger-app
+      deployment: false
     env:
-      RAMA: ${{ github.ref_name }}
+      RAMA: ${{ inputs.rama }}
       BASE: ${{ github.event.repository.default_branch }}
+      LANZADO_EN: ${{ github.ref_name }}
       SUBIDA_POR: ${{ github.actor }}
     steps:
       - name: Validar la rama y quién la sube
@@ -40,6 +55,7 @@ jobs:
           fallar() { echo "::error::$1"; exit 1; }
           [[ "$RAMA" =~ ^plan/[a-z0-9]+(-[a-z0-9]+)*$ ]] || fallar "La rama «$RAMA» no es la del plan de una iniciativa (plan/<iniciativa>)"
           [[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "La rama base no es válida"
+          [ "$LANZADO_EN" = "$BASE" ] || fallar "Se lanza en la rama base ($BASE), no en $LANZADO_EN: solo así corre el workflow de $BASE"
           [[ "$SUBIDA_POR" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || fallar "La rama la ha subido $SUBIDA_POR, que no es una persona"
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: token
