@@ -115,6 +115,7 @@ jobs:
           GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
           GCP_ARTIFACT_REPO: ${{ vars.GCP_ARTIFACT_REPO }}
           GCP_TELEMETRY_SA: ${{ vars.GCP_TELEMETRY_SA }}
+          DIVERGER_HARNESS_APP_CLIENT_ID: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
         run: bash .github/diverger/bucle-previa.sh secreto-y-variables
       # Sin token_format, la acción solo canjea el token de GitHub en el STS de Google, y el proveedor acepta cualquier
       # repositorio de la organización. Con access_token pide además un token de la cuenta de telemetría, que solo
@@ -137,7 +138,7 @@ jobs:
         id: token-nucleo
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ vars.DIVERGER_HARNESS_APP_ID }}
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: Diverger-ExP-Harness
@@ -276,7 +277,7 @@ jobs:
         id: token-nucleo
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ vars.DIVERGER_HARNESS_APP_ID }}
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: Diverger-ExP-Harness
