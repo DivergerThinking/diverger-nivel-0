@@ -61,15 +61,24 @@ function paso(nombre: string): Paso {
 }
 
 describe("forma del workflow del worker", () => {
-  it("se lanza solo con workflow_dispatch y las entradas initiative, task, max-usd, run, attempt y previous", () => {
+  it("se lanza solo con workflow_dispatch y las entradas initiative, task, max-usd, run, attempt, previous, model y profile", () => {
     expect(Object.keys(WF.on)).toEqual(["workflow_dispatch"]);
     const entradas = WF.on.workflow_dispatch.inputs;
-    expect(Object.keys(entradas)).toEqual(["initiative", "task", "max-usd", "run", "attempt", "previous"]);
-    const opcionales = ["max-usd", "attempt", "previous"];
+    expect(Object.keys(entradas)).toEqual(["initiative", "task", "max-usd", "run", "attempt", "previous", "model", "profile"]);
+    const opcionales = ["max-usd", "attempt", "previous", "model", "profile"];
     for (const entrada of Object.entries(entradas).filter(([nombre]) => !opcionales.includes(nombre)).map(([, valor]) => valor)) expect(entrada).toMatchObject({ required: true, type: "string" });
     // Escalera de reintentos (harness ADR 0029): sin ellas, es el primer intento.
     expect(entradas.attempt).toMatchObject({ required: false, type: "string", default: "1" });
     expect(entradas.previous).toMatchObject({ required: false, type: "string", default: "" });
+    // El perfil de modelos de la ejecución (harness HU-GP-04): sin él, el modelo de siempre.
+    expect(entradas.model).toMatchObject({ required: false, type: "string", default: "" });
+    expect(entradas.profile).toMatchObject({ required: false, type: "string", default: "" });
+  });
+
+  it("la PR dice el perfil de modelos, que lee el informe de la ejecución del harness (HU-GP-04)", () => {
+    const pr = paso("Rama y PR").run ?? "";
+    expect(pr).toContain('if [ -n "$MODELO_PERFIL" ]; then');
+    expect(pr).toContain('echo "Perfil de modelos: $PERFIL (modelo \\`$MODELO\\`)."');
   });
 
   it("el job se llama diverger-worker <task> <run>, para encontrarlo al conciliar", () => {
@@ -726,6 +735,22 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("worktree del worker", () => {
       expect(readFileSync(valor("GITHUB_ENV"), "utf8")).toContain("MODELO=claude-opus-5-5\n");
       escribir(repo, ".diverger/settings.json", { models: { developer: "$(id)" } });
       expect(ejecutar("Comprobar la tarea").motivo).toBe("El modelo del rol Desarrollador «$(id)» no es válido");
+    });
+
+    it("el modelo del perfil de la ejecución manda sobre settings.json, sin editarlo (harness HU-GP-04)", () => {
+      escribir(repo, ".diverger/settings.json", { mode: "yolo", models: { developer: "claude-opus-5-5" } });
+      const r = ejecutar("Comprobar la tarea", { MODELO_PERFIL: "claude-haiku-5-5", PERFIL: "haiku" });
+      expect(r.codigo).toBe(0);
+      expect(r.salida).toContain("Modelo del rol Desarrollador: claude-haiku-5-5 (perfil haiku)");
+      expect(readFileSync(valor("GITHUB_ENV"), "utf8")).toContain("MODELO=claude-haiku-5-5\n");
+      writeFileSync(valor("GITHUB_ENV"), "");
+      // Sin perfil, como siempre: models.developer.
+      expect(ejecutar("Comprobar la tarea", { MODELO_PERFIL: "", PERFIL: "" }).codigo).toBe(0);
+      expect(readFileSync(valor("GITHUB_ENV"), "utf8")).toContain("MODELO=claude-opus-5-5\n");
+      expect(ejecutar("Comprobar la tarea", { MODELO_PERFIL: "$(id)", PERFIL: "haiku" }).motivo)
+        .toBe("El modelo del rol Desarrollador «$(id)» no es válido");
+      expect(ejecutar("Comprobar la tarea", { MODELO_PERFIL: "claude-haiku-5-5", PERFIL: "$(id)" }).motivo)
+        .toBe("El perfil de modelos «$(id)» no es válido");
     });
 
     it("con las comprobaciones en verde, el job marca la tarea como hecha", () => {

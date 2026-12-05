@@ -60,6 +60,16 @@ on:
         required: false
         type: string
         default: ""
+      model:
+        description: Modelo del perfil de la ejecución; lo fija el bucle (HU-GP-04). Vacío, el de models.developer
+        required: false
+        type: string
+        default: ""
+      profile:
+        description: Perfil de modelos de la ejecución (haiku, sonnet u opus); lo fija el bucle con model
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -92,6 +102,10 @@ jobs:
       # Modelo del rol Desarrollador: models.developer de .diverger/settings.json manda; si no está, la
       # variable del repositorio y, si tampoco, el valor por defecto (RQ.040).
       MODELO_VARIABLE: ${{ vars.DIVERGER_WORKER_MODEL || '' }}
+      # El perfil de modelos con que se lanzó la ejecución (HU-GP-04, ADR 0089 del harness) manda sobre todo lo demás,
+      # sin editar .diverger/settings.json. Solo cambia el worker: el revisor y el auditor siguen con el suyo.
+      MODELO_PERFIL: ${{ inputs.model || '' }}
+      PERFIL: ${{ inputs.profile || '' }}
       MODELO_POR_DEFECTO: claude-sonnet-5-5
       # Topes: los turnos son de cada intento y el gasto, del job entero (ADR 0024). Manda el que pasa el bucle,
       # que sale de budget.maxWorkerUsd de .diverger/settings.json.
@@ -161,9 +175,13 @@ jobs:
             modelo=$(jq -r '.models.developer // empty' .diverger/settings.json 2>/dev/null) || fallar ".diverger/settings.json no es JSON válido"
           fi
           modelo=${modelo:-${MODELO_VARIABLE:-$MODELO_POR_DEFECTO}}
+          if [ -n "$MODELO_PERFIL" ]; then
+            [[ "$PERFIL" =~ ^[a-z0-9][a-z0-9.-]{0,31}$ ]] || fallar "El perfil de modelos «$PERFIL» no es válido"
+            modelo="$MODELO_PERFIL"
+          fi
           [[ "$modelo" =~ ^[a-z0-9][a-z0-9.-]{0,63}$ ]] || fallar "El modelo del rol Desarrollador «$modelo» no es válido"
           echo "MODELO=$modelo" >> "$GITHUB_ENV"
-          echo "Modelo del rol Desarrollador: $modelo"
+          echo "Modelo del rol Desarrollador: $modelo${MODELO_PERFIL:+ (perfil $PERFIL)}"
 
       # Cada worker trabaja en su propio worktree y su propia rama; el último paso lo elimina siempre.
       - name: Crear el worktree
@@ -653,6 +671,11 @@ jobs:
             echo
             echo "Lanzado por @$LANZADO_POR. Job del worker: $GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
             echo
+            # El informe de la ejecución del harness lee esta línea (HU-GP-04): sin perfil, el del proyecto.
+            if [ -n "$MODELO_PERFIL" ]; then
+              echo "Perfil de modelos: $PERFIL (modelo \`$MODELO\`)."
+              echo
+            fi
             if [[ "$subissue" =~ ^[1-9][0-9]{0,9}$ ]]; then
               echo "Closes #$subissue"
               echo
