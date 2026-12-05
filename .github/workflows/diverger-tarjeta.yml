@@ -103,3 +103,37 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" done
           { echo "## diverger-tarjeta $TAREA"; cat "$RUNNER_TEMP/tarjetas"; } >> "$GITHUB_STEP_SUMMARY"
+
+      # La historia hecha (harness#1197): las PR de los workers solo marcan su tarea del plan técnico, así que nadie
+      # cerraba la issue de la historia ni las de sus tareas del backlog, y la retrospectiva, el cierre y la revisión
+      # del sprint no veían nada hecho. historias.py del núcleo las cierra como completadas cuando todas las tareas del
+      # plan de la historia están hechas en la rama base. Un token aparte, que solo escribe en las issues de este
+      # repositorio. Como la tarjeta, nunca falla una integración.
+      - name: Token de las issues
+        id: token-issues
+        if: steps.tarea.outputs.tarea != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.DIVERGER_HARNESS_APP_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+      - name: Historia hecha
+        if: steps.tarea.outputs.tarea != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.token-issues.outputs.token }}
+          INICIATIVA: ${{ steps.tarea.outputs.iniciativa }}
+          TAREA: ${{ steps.tarea.outputs.tarea }}
+          PR: ${{ github.event.pull_request.number }}
+          HISTORIAS_PY: ${{ github.workspace }}/.diverger-nucleo/plugins/diverger/server/historias.py
+        run: |
+          if [ ! -f "$HISTORIAS_PY" ] || [ -z "$GH_TOKEN" ]; then
+            echo "Sin el núcleo o sin permiso sobre las issues: la historia de $TAREA no se cierra aquí." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::warning::El número de la PR no es válido"; exit 0; }
+          python3 "$HISTORIAS_PY" --repo "$GITHUB_REPOSITORY" --initiative "$INICIATIVA" --task "$TAREA" --pull "$PR" \
+            --project "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"

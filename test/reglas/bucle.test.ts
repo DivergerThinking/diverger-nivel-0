@@ -55,7 +55,7 @@ describe("workflow del bucle desatendido", () => {
   it("se lanza a mano con la iniciativa, los workers a la vez y el reinicio", () => {
     expect(Object.keys(WF.on)).toEqual(["workflow_dispatch"]);
     const entradas = WF.on.workflow_dispatch.inputs;
-    expect(Object.keys(entradas)).toEqual(["initiative", "max-workers", "restart", "lanzado-por", "ejecucion"]);
+    expect(Object.keys(entradas)).toEqual(["initiative", "max-workers", "restart", "lanzado-por", "ejecucion", "perfil"]);
     expect(entradas.initiative).toMatchObject({ required: true, type: "string" });
     expect(WF["run-name"]).toBe("diverger-bucle ${{ inputs.initiative }}");
   });
@@ -68,6 +68,15 @@ describe("workflow del bucle desatendido", () => {
     const bucle = paso("Bucle").run ?? "";
     expect(bucle).toContain('[ -n "$MAX_WORKERS" ] && opciones+=(--max-workers "$MAX_WORKERS")');
     expect(bucle).not.toContain('--max-workers "$MAX_WORKERS" --project');
+  });
+
+  it("pasa al núcleo el perfil de modelos con que se lanzó, que lo comprueba (harness HU-GP-04, ADR 0089)", () => {
+    expect(WF.on.workflow_dispatch.inputs.perfil).toMatchObject({ required: false, type: "string", default: "" });
+    const validar = paso("Validar las entradas").run ?? "";
+    expect(validar).toContain('[[ -z "$PERFIL" || "$PERFIL" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$ ]]');
+    expect(validar).toContain("los perfiles son haiku, sonnet y opus");
+    const bucle = paso("Bucle").run ?? "";
+    expect(bucle).toContain('[ -n "$PERFIL" ] && opciones+=(--profile "$PERFIL")');
   });
 
   it("sigue con el identificador de la ejecución de la sesión, el del nombre de su Project (harness HU-GP-06)", () => {

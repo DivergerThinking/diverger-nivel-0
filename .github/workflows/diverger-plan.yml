@@ -163,6 +163,14 @@ jobs:
           ejecucion=$(grep -E '^Diverger-Ejecucion:[ 	]*[0-9a-f]{8}[ 	]*$' "$RUNNER_TEMP/commits" \
             | sed -E 's/^Diverger-Ejecucion:[ 	]*//; s/[ 	]*$//' | sort -u)
           [[ "$ejecucion" =~ ^[0-9a-f]{8}$ ]] && opciones+=(-f "ejecucion=$ejecucion")
+          # El perfil de modelos que eligió quien lanzó la ejecución (HU-GP-04, ADR 0089 del harness): el bucle da a cada
+          # worker el modelo del perfil. Solo si hay uno; si no existe, el bucle se para con el mensaje que lo dice.
+          perfil=$(grep -E '^Diverger-Perfil:[ 	]*[a-z0-9][a-z0-9.-]{0,31}[ 	]*$' "$RUNNER_TEMP/commits" \
+            | sed -E 's/^Diverger-Perfil:[ 	]*//; s/[ 	]*$//' | sort -u)
+          if [ -n "$perfil" ]; then
+            [[ "$perfil" =~ ^[a-z0-9][a-z0-9.-]{0,31}$ ]] || fallar "Los commits de la PR #$NUMERO piden más de un perfil de modelos"
+            opciones+=(-f "perfil=$perfil")
+          fi
           gh workflow run diverger-bucle.yml -R "$repo" --ref "$BASE" "${opciones[@]}" \
             || fallar "No se ha podido lanzar el bucle de $iniciativa"
           decir "Bucle de $iniciativa lanzado en $BASE al integrarse la PR #$NUMERO del plan."

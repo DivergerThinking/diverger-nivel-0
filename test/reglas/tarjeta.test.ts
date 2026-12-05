@@ -72,10 +72,15 @@ describe("forma de diverger-tarjeta.yml", () => {
     for (const p of JOB.steps.filter((s) => s.uses?.startsWith("actions/"))) expect(p.uses).toMatch(/@[0-9a-f]{40}/);
     expect(paso("Tarjeta a Hecho").env?.GH_TOKEN).toBe("${{ steps.token-tarjeta.outputs.token }}");
     expect(paso("Tarjeta a Hecho").run).toContain('bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" done');
+    // harness#1197: un tercer token, que solo escribe en las issues de este repositorio, para cerrar la historia hecha.
+    expect(permisos(paso("token-issues"))).toEqual({ "permission-issues": "write" });
+    expect(paso("token-issues").with?.repositories).toBe("${{ github.event.repository.name }}");
+    expect(paso("Historia hecha").env?.GH_TOKEN).toBe("${{ steps.token-issues.outputs.token }}");
+    expect(paso("Historia hecha").run).toContain('python3 "$HISTORIAS_PY"');
   });
 
   it("sin la App o sin el núcleo, el job no falla", () => {
-    for (const nombre of ["token-nucleo", "token-tarjeta"]) expect(paso(nombre)["continue-on-error"]).toBe(true);
+    for (const nombre of ["token-nucleo", "token-tarjeta", "token-issues", "Historia hecha"]) expect(paso(nombre)["continue-on-error"]).toBe(true);
     const descarga = JOB.steps.find((p) => p.with?.repository);
     expect(descarga?.["continue-on-error"]).toBe(true);
     expect(descarga?.with?.["sparse-checkout"]).toBe("plugins/diverger/server");

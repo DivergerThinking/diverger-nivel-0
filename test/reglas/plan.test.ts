@@ -134,6 +134,24 @@ describe.skipIf(process.platform === "win32")("lanzar el bucle al integrarse la 
       + "-f initiative=prestamos -f lanzado-por=joselcs -f ejecucion=e3c7bd33");
   });
 
+  it("lanza el bucle con el perfil de modelos que eligió quien lanzó la ejecución (harness HU-GP-04)", () => {
+    const r = lanzar({ GH_COMMITS: `${COMMIT}\nDiverger-Perfil: haiku` });
+    expect(r.codigo).toBe(0);
+    expect(r.lanzados.trim()).toBe("workflow run diverger-bucle.yml -R DivergerThinking/app-de-prueba --ref main "
+      + "-f initiative=prestamos -f lanzado-por=joselcs -f perfil=haiku");
+  });
+
+  it("sin perfil, el bucle no lleva ninguno", () => {
+    expect(lanzar({}).lanzados).not.toContain("perfil=");
+  });
+
+  it("con dos perfiles distintos, no lanza nada", () => {
+    const r = lanzar({ GH_COMMITS: `${COMMIT}\nDiverger-Perfil: haiku\nDiverger-Perfil: opus` });
+    expect(r.codigo).toBe(1);
+    expect(r.lanzados).toBe("");
+    expect(r.errores).toContain("más de un perfil de modelos");
+  });
+
   it("sin un identificador válido y único, lanza sin él y el bucle pone el suyo", () => {
     for (const extra of ["Diverger-Ejecucion: no-vale", "Diverger-Ejecucion: e3c7bd33\nDiverger-Ejecucion: ac8add6a"]) {
       const r = lanzar({ GH_COMMITS: `${COMMIT}\n${extra}` });

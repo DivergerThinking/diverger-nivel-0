@@ -46,6 +46,11 @@ on:
         required: false
         type: string
         default: ""
+      perfil:
+        description: Perfil de modelos de los workers (haiku, sonnet u opus); vacío, models.developer de .diverger/settings.json
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -82,6 +87,7 @@ jobs:
       MAX_WORKERS: ${{ inputs.max-workers }}
       REINICIAR: ${{ inputs.restart }}
       EJECUCION: ${{ inputs.ejecucion }}
+      PERFIL: ${{ inputs.perfil }}
       NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
       TELEMETRIA: ${{ vars.GCP_WIF_PROVIDER != '' && vars.GCP_TELEMETRY_SA != '' }}
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -92,6 +98,8 @@ jobs:
           [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
           [[ -z "$MAX_WORKERS" || "$MAX_WORKERS" =~ ^[1-3]$ ]] || fallar "max-workers tiene que estar vacío o ser un entero entre 1 y 3"
           [[ -z "$EJECUCION" || "$EJECUCION" =~ ^[0-9a-f]{8}$ ]] || fallar "ejecucion tiene que estar vacía o tener 8 cifras hexadecimales"
+          # Qué perfiles existen lo dice el núcleo (bucle.py --profile), con su mensaje; aquí solo la forma del nombre.
+          [[ -z "$PERFIL" || "$PERFIL" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$ ]] || fallar "El perfil “$PERFIL” no existe: los perfiles son haiku, sonnet y opus"
           [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
       # La rama base, con el GITHUB_TOKEN del job guardado para que el bucle haga git pull. Ese token puede escribir en
       # Actions e issues de este repositorio, lo mismo que hace el bucle; en el contenido, solo leer.
@@ -181,6 +189,9 @@ jobs:
           # La ejecución que empezó en la sesión (HU-GP-06, ADR 0061 del harness): el bucle sigue con su identificador, el
           # del nombre de su Project. Un run.json del bucle ya guardado conserva el suyo.
           [ -n "$EJECUCION" ] && opciones+=(--run-id "$EJECUCION")
+          # El perfil de modelos de los workers (HU-GP-04, ADR 0089 del harness): el núcleo lo comprueba y lo pasa a cada
+          # worker con el modelo que le toca. Uno que no existe para el bucle antes de lanzar ningún worker.
+          [ -n "$PERFIL" ] && opciones+=(--profile "$PERFIL")
           [ "$GCP_ARRANQUE" = "success" ] && opciones+=(--log-project "$GCP_PROJECT_ID")
           [[ "$LANZADO_POR" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] && opciones+=(--notify "$LANZADO_POR")
           set +e
