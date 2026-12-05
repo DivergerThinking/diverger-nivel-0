@@ -25,6 +25,7 @@ const VARIABLES = {
   GCP_DEPLOY_SA: "diverger-deploy@diverger-exp-harness.iam.gserviceaccount.com",
   GCP_ARTIFACT_REPO: "europe-west1-docker.pkg.dev/diverger-exp-harness/diverger",
   GCP_TELEMETRY_SA: "diverger-telemetria@diverger-exp-harness.iam.gserviceaccount.com",
+  DIVERGER_HARNESS_APP_CLIENT_ID: "Iv23liClientIdDeLaApp",
 };
 
 describe("forma de la comprobación previa en el bucle", () => {
@@ -46,6 +47,7 @@ describe("forma de la comprobación previa en el bucle", () => {
       GCP_REGION: "${{ vars.GCP_REGION }}", GCP_WIF_PROVIDER: "${{ vars.GCP_WIF_PROVIDER }}",
       GCP_DEPLOY_SA: "${{ vars.GCP_DEPLOY_SA }}", GCP_ARTIFACT_REPO: "${{ vars.GCP_ARTIFACT_REPO }}",
       GCP_TELEMETRY_SA: "${{ vars.GCP_TELEMETRY_SA }}",
+      DIVERGER_HARNESS_APP_CLIENT_ID: "${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}",
     });
     expect(WF.jobs.bucle.env.GCP_PROJECT_ID).toBe("${{ vars.GCP_PROJECT_ID }}");
     const otros = PASOS.filter((p) => p !== primero);
@@ -99,12 +101,12 @@ describe.skipIf(!HAY_BASH)("script de la comprobación previa", () => {
     return { codigo: r.status, salida: r.stdout + r.stderr, resumen: readFileSync(resumen, "utf8") };
   }
 
-  it("con el secreto y las seis variables pasa y lo anota en el resumen", () => {
+  it("con el secreto y las siete variables pasa y lo anota en el resumen", () => {
     const r = ejecutar(["secreto-y-variables"]);
     expect(r.codigo).toBe(0);
     expect(r.resumen).toContain("## Comprobación previa");
     expect(r.resumen).toContain("- [OK] El secreto ANTHROPIC_API_KEY no está vacío");
-    expect(r.resumen).toContain("- [OK] Están las variables GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_ARTIFACT_REPO GCP_TELEMETRY_SA");
+    expect(r.resumen).toContain("- [OK] Están las variables GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_ARTIFACT_REPO GCP_TELEMETRY_SA DIVERGER_HARNESS_APP_CLIENT_ID");
     const gcp = ejecutar(["gcp", "success"]);
     expect(gcp.codigo).toBe(0);
     expect(gcp.resumen).toContain(`- [OK] La federación de identidades de GCP deja entrar a ${REPO} con la cuenta de telemetría`);
@@ -125,6 +127,16 @@ describe.skipIf(!HAY_BASH)("script de la comprobación previa", () => {
     expect(r.salida).toContain("::error::Falta la variable GCP_REGION");
     expect(r.resumen).toContain(`\`gh variable set GCP_REGION --repo ${REPO}\``);
     expect(r.resumen).not.toContain("[OK] Están las variables");
+  });
+
+  it("sin DIVERGER_HARNESS_APP_CLIENT_ID se para y dice que falta esa variable (harness#1142)", () => {
+    // Los tokens de la App se piden con client-id: app-id está obsoleta en actions/create-github-app-token. Un
+    // repositorio que solo tiene DIVERGER_HARNESS_APP_ID no arranca el bucle.
+    const r = ejecutar(["secreto-y-variables"], { DIVERGER_HARNESS_APP_CLIENT_ID: undefined });
+    expect(r.codigo).toBe(1);
+    expect(r.salida).toContain("::error::Falta la variable DIVERGER_HARNESS_APP_CLIENT_ID");
+    expect(r.resumen).toContain(`\`gh variable set DIVERGER_HARNESS_APP_CLIENT_ID --repo ${REPO}\``);
+    expect(r.resumen).toContain("La ejecución se para sin lanzar ningún worker.");
   });
 
   it("dice todo lo que falta de una vez, no solo lo primero", () => {

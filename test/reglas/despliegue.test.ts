@@ -258,6 +258,17 @@ describe("la clave de la App solo en el environment diverger-app", () => {
       "diverger-worker.yml/worker"]);
   });
 
+  it("cada token de la App se pide con client-id, no con app-id, que está obsoleta (harness#1142)", () => {
+    for (const { nombre, texto } of workflows) {
+      const pasos = texto.split(/\n {6}- /).filter((paso) => paso.includes("actions/create-github-app-token@"));
+      for (const paso of pasos) {
+        expect(paso, nombre).toContain("client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}");
+        expect(paso, nombre).not.toMatch(/^\s*app-id:/m);
+      }
+    }
+    expect(workflows.map(({ texto }) => texto).join("\n")).not.toContain("vars.DIVERGER_HARNESS_APP_ID");
+  });
+
   it("cada job que usa la clave de la App declara el environment diverger-app sin crear un despliegue", () => {
     for (const { nombre, job, cuerpo } of todos.filter(({ cuerpo }) => cuerpo.includes("secrets.DIVERGER_HARNESS_APP_KEY"))) {
       expect(cuerpo, `${nombre}/${job}`).toMatch(BLOQUE_APP);
