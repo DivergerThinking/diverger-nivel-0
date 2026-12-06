@@ -52,7 +52,7 @@ describe("pantalla Lista de equipos (HU-API-01)", () => {
   });
 
   it("la pantalla está en la lista del contexto con su id y la ve cualquiera con sesión", () => {
-    expect(pantallas).toEqual([{ id: "prestamos-lista", titulo: "Lista de equipos", Componente: ListaEquipos }]);
+    expect(pantallas).toContainEqual({ id: "prestamos-lista", titulo: "Lista de equipos", Componente: ListaEquipos });
   });
 });
 

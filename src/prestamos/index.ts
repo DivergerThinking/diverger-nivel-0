@@ -3,7 +3,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquipos } from "./prestamos.js";
+import { ErrorDePrestamos, listarEquipos, prestarEquipo } from "./prestamos.js";
 
 export { listarEquipos, type VistaDeEquipo } from "./prestamos.js";
 
@@ -22,5 +22,16 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     done();
   });
   app.get("/api/equipos", () => listarEquipos(almacen));
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
+    try {
+      const equipo = await prestarEquipo(almacen, request.params.id, request.body);
+      reply.code(201);
+      return equipo;
+    } catch (error) {
+      if (!(error instanceof ErrorDePrestamos)) throw error;
+      reply.code(error.status);
+      return { error: error.message };
+    }
+  });
   return Promise.resolve();
 };
