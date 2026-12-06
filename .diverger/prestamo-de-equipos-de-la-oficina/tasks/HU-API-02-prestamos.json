@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-API-02-prestamos",
   "title": "Préstamos: conectar el inventario de IT a la API (HU-API-02)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-API-02",
   "context": "prestamos",
   "modules": ["src/prestamos"],
