@@ -20,6 +20,7 @@ export const FALTAN_DATOS = "Faltan la persona o la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const NO_EXISTE_EL_EQUIPO = "No existe el equipo";
 export const YA_PRESTADO = "El equipo ya está prestado";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un error de un préstamo con el código HTTP que le corresponde. */
 export class ErrorDePrestamos extends Error {
@@ -70,6 +71,21 @@ export function prestarEquipo(almacen: Almacen, idEquipo: string, entrada: unkno
     const prestamo: PrestamoActivo = { idEquipo, persona, devolucion };
     tx.guardar(PRESTAMOS_ACTIVOS, idEquipo, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, prestado: true, persona, devolucion };
+  });
+}
+
+/**
+ * Apunta la devolución del equipo: borra su préstamo activo y lo deja libre. Lanza ErrorDePrestamos si el equipo no
+ * existe (404) o no está prestado (409). Lee y borra en una transacción, así que dos devoluciones a la vez no salen
+ * bien las dos (ADR 0003).
+ */
+export function devolverEquipo(almacen: Almacen, idEquipo: string): Promise<VistaDeEquipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, idEquipo);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE_EL_EQUIPO);
+    if (!(await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, idEquipo))) throw new ErrorDePrestamos(409, NO_PRESTADO);
+    tx.borrar(PRESTAMOS_ACTIVOS, idEquipo);
+    return { id: equipo.id, nombre: equipo.nombre, prestado: false };
   });
 }
 

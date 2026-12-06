@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "../App.js";
 import type { Sesion } from "../pantallas.js";
 import type { BotonDeGoogle } from "../sesion.js";
@@ -32,8 +32,8 @@ describe("pantalla Lista de equipos (HU-API-01)", () => {
     vi.stubGlobal("fetch", fetch);
     render(<ListaEquipos sesion={SESION} />);
     expect(await screen.findByText("Portátil 07")).toBeTruthy();
-    expect(fila("Portátil 07")).toBe("Portátil 07PrestadoAna Pérez2099-11-20");
-    expect(fila("Proyector sala 2")).toBe("Proyector sala 2Libre");
+    expect(fila("Portátil 07")).toBe("Portátil 07PrestadoAna Pérez2099-11-20Devolver «Portátil 07»");
+    expect(fila("Proyector sala 2")).toBe("Proyector sala 2LibreDevolver «Proyector sala 2»");
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
   });
 
@@ -53,6 +53,44 @@ describe("pantalla Lista de equipos (HU-API-01)", () => {
 
   it("la pantalla está en la lista del contexto con su id y la ve cualquiera con sesión", () => {
     expect(pantallas).toContainEqual({ id: "prestamos-lista", titulo: "Lista de equipos", Componente: ListaEquipos });
+  });
+});
+
+describe("apuntar una devolución desde la lista (HU-PRE-02)", () => {
+  /** Una API falsa: GET /api/equipos responde la lista del momento y la devolución responde lo que diga el test. */
+  function servidor(devolucion: () => Response, listas: unknown[][]) {
+    let vez = 0;
+    const fetch = vi.fn((url: string, opciones: { method: string }) => {
+      if (opciones.method === "POST" && url.endsWith("/devolucion")) return Promise.resolve(devolucion());
+      const lista = listas[Math.min(vez, listas.length - 1)];
+      vez += 1;
+      return Promise.resolve(respuesta(lista));
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("apunta la devolución de «Portátil 07» con el token de la sesión y la lista lo enseña libre", async () => {
+    const libre = { id: "e1", nombre: "Portátil 07", prestado: false };
+    const fetch = servidor(() => respuesta(libre), [EQUIPOS, [libre, EQUIPOS[1]]]);
+    render(<ListaEquipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Devolver «Portátil 07»" }));
+    expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» devuelto: ya está libre.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    await vi.waitFor(() => {
+      expect(fila("Portátil 07")).toBe("Portátil 07LibreDevolver «Portátil 07»");
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está prestado", "Devolver «Proyector sala 2»"],
+    [404, "No existe el equipo", "Devolver «Portátil 07»"],
+  ])("si la API responde %i, enseña «%s» tal cual", async (status, mensaje, boton) => {
+    servidor(() => respuesta({ error: mensaje }, status), [EQUIPOS]);
+    render(<ListaEquipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: boton }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 
