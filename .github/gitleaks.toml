@@ -1,0 +1,10 @@
+# Configuración de gitleaks (secretos.yml): las reglas por defecto y una excepción.
+[extend]
+useDefault = true
+
+# Los identificadores de historias y tareas del plan (HU-EQU-01-equipos, EN-API-02-prestamos) no son claves:
+# en una línea con «API» la regla generic-api-key los tomaba por una (diverger-nivel-0#166, 06/12/2026).
+[[allowlists]]
+description = "Identificadores de historias y tareas de Diverger"
+regexTarget = "secret"
+regexes = ['''^(?:HU|EN|TA)-[A-Z]{2,5}-\d{2,3}(?:-[a-z0-9]+)*$''']
