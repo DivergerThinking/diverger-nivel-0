@@ -191,6 +191,61 @@ describe("POST /api/equipos/{id}/prestamo (HU-PRE-01)", () => {
   });
 });
 
+describe("POST /api/equipos/{id}/devolucion (HU-PRE-02)", () => {
+  const devolver = (id: string, headers: Record<string, string> = CON_SESION) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers });
+  const prestar = (id: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: CON_SESION, payload: { persona: "Ana Pérez", devolucion: "2099-11-20" } });
+  const vista = async (id: string) =>
+    (await app.inject({ url: "/api/equipos", headers: CON_SESION })).json<{ id: string }[]>().find((e) => e.id === id);
+
+  it("apunta la devolución de un equipo prestado a Ana Pérez: 200 con prestado false y la lista lo enseña libre", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil);
+    const respuesta = await devolver(portatil);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: portatil, nombre: "Portátil 07", prestado: false });
+    expect(await vista(portatil)).toEqual({ id: portatil, nombre: "Portátil 07", prestado: false });
+  });
+
+  it("un equipo devuelto se puede volver a prestar", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil);
+    await devolver(portatil);
+    expect((await prestar(portatil)).statusCode).toBe(201);
+  });
+
+  it("devolver un equipo libre responde 409 «El equipo no está prestado»", async () => {
+    const proyector = await alta("Proyector sala 2");
+    const respuesta = await devolver(proyector);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await vista(proyector)).toEqual({ id: proyector, nombre: "Proyector sala 2", prestado: false });
+  });
+
+  it("dos devoluciones a la vez del mismo equipo: solo una sale bien y la otra responde 409", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil);
+    const respuestas = await Promise.all([devolver(portatil), devolver(portatil)]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([200, 409]);
+  });
+
+  it("un equipo que no existe responde 404 «No existe el equipo»", async () => {
+    const respuesta = await devolver("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.» y el equipo sigue prestado", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil);
+    const respuesta = await devolver(portatil, {});
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await vista(portatil)).toMatchObject({ prestado: true, persona: "Ana Pérez" });
+  });
+});
+
 describe("esFechaDeDevolucionValida", () => {
   it.each(["2099-11-20", "2020-01-15", "2028-02-29"])("%s es una fecha válida", (fecha) => {
     expect(esFechaDeDevolucionValida(fecha)).toBe(true);
