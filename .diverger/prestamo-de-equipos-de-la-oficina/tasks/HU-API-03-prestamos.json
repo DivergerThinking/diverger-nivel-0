@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-API-03-prestamos",
   "title": "Préstamos: acceder a la API con la cuenta de servicio (HU-API-03)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-API-03",
   "context": "prestamos",
   "modules": ["src/prestamos"],
