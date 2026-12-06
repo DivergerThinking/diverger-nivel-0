@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-API-02-prestamos",
+  "title": "Préstamos: conectar el inventario de IT a la API (HU-API-02)",
+  "status": "pending",
+  "story": "HU-API-02",
+  "context": "prestamos",
+  "modules": ["src/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-PRE-02-prestamos", "HU-EQU-02-prestamos", "HU-API-03-prestamos", "HU-EQU-01-equipos"]
+}

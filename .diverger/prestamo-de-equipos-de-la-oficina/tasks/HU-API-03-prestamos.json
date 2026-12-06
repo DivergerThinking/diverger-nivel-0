@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-API-03-prestamos",
+  "title": "Préstamos: acceder a la API con la cuenta de servicio (HU-API-03)",
+  "status": "pending",
+  "story": "HU-API-03",
+  "context": "prestamos",
+  "modules": ["src/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-API-01-prestamos"]
+}
