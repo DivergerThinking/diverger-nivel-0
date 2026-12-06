@@ -94,3 +94,52 @@ describe("acceso con la cuenta de servicio (HU-API-03)", () => {
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+describe("el inventario de IT con la API del anexo (HU-API-02)", () => {
+  const INVENTARIO = conToken("token-del-inventario");
+  const alta = async (nombre: string) =>
+    (await app.inject({ method: "POST", url: "/api/equipos", headers: INVENTARIO, payload: { nombre } })).json<{ id: string }>().id;
+  const prestar = (id: string) =>
+    app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/prestamo`,
+      headers: INVENTARIO,
+      payload: { persona: "Ana Pérez", devolucion: "2099-11-20" },
+    });
+  const devolver = (id: string) => app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: INVENTARIO });
+  const lista = async () => (await app.inject({ url: "/api/equipos", headers: INVENTARIO })).json<unknown[]>();
+
+  it("presta «Portátil 07» libre a Ana Pérez hasta el 2099-11-20: 201 con id, nombre, prestado true, persona y devolucion", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await prestar(portatil);
+    expect(respuesta.statusCode).toBe(201);
+    const esperado = { id: portatil, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(esperado);
+    expect(await lista()).toEqual([esperado]);
+  });
+
+  it("apunta la devolución de «Portátil 07» prestado a Ana Pérez: 200 con id, nombre y prestado false", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil);
+    const respuesta = await devolver(portatil);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: portatil, nombre: "Portátil 07", prestado: false });
+    expect(await lista()).toEqual([{ id: portatil, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("da de alta «Proyector sala 2»: 201 con id, nombre y prestado false", async () => {
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", headers: INVENTARIO, payload: { nombre: "Proyector sala 2" } });
+    expect(respuesta.statusCode).toBe(201);
+    const esperado = { id: expect.any(String) as string, nombre: "Proyector sala 2", prestado: false };
+    expect(respuesta.json()).toEqual(esperado);
+    expect(await lista()).toEqual([esperado]);
+  });
+
+  it("devolver «Portátil 07» libre responde 409 «El equipo no está prestado»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await devolver(portatil);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await lista()).toEqual([{ id: portatil, nombre: "Portátil 07", prestado: false }]);
+  });
+});
