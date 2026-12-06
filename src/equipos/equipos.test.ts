@@ -59,3 +59,23 @@ describe("POST /api/equipos (HU-EQU-01)", () => {
     expect(await obtenerEquipo(almacen, "no-existe")).toBeUndefined();
   });
 });
+
+describe("POST /api/equipos para el inventario de IT (HU-API-02)", () => {
+  it("sin ningún «Proyector sala 2», responde 201 con id, nombre «Proyector sala 2» y prestado false, sin más campos", async () => {
+    const respuesta = await alta({ nombre: "Proyector sala 2" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.headers["content-type"]).toMatch(/^application\/json/);
+    const equipo = respuesta.json<Record<string, unknown>>();
+    expect(Object.keys(equipo).sort()).toEqual(["id", "nombre", "prestado"]);
+    expect(equipo).toEqual({ id: expect.any(String) as string, nombre: "Proyector sala 2", prestado: false });
+    expect(equipo.id).not.toBe("");
+    expect(await obtenerEquipo(almacen, equipo.id as string)).toMatchObject({ nombre: "Proyector sala 2" });
+  });
+
+  it("cada alta recibe un id distinto con el que el equipo aparece en la lista", async () => {
+    const primero = (await alta({ nombre: "Portátil 07" })).json<{ id: string }>();
+    const segundo = (await alta({ nombre: "Proyector sala 2" })).json<{ id: string }>();
+    expect(primero.id).not.toBe(segundo.id);
+    expect((await listarEquipos(almacen)).map((e) => e.id).sort()).toEqual([primero.id, segundo.id].sort());
+  });
+});
