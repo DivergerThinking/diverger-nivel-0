@@ -24,7 +24,7 @@ interface Paso {
 }
 
 const WF = parse(TEXTO) as {
-  on: Record<string, { types: string[] }>;
+  on: Record<string, { types?: string[]; branches?: string[] }>;
   permissions: Record<string, string>;
   jobs: Record<string, { if: string; permissions: Record<string, string>; env: Record<string, string>; steps: Paso[] }>;
 };
@@ -38,14 +38,18 @@ function paso(nombre: string): Paso {
 
 describe("forma de diverger-tarjeta.yml", () => {
   it("solo actúa sobre una PR integrada desde una rama diverger/ del mismo repositorio", () => {
-    expect(Object.keys(WF.on)).toEqual(["pull_request"]);
-    expect(WF.on.pull_request?.types).toEqual(["closed"]);
-    expect(JOB.if).toContain("github.event.pull_request.merged == true");
-    expect(JOB.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
-    expect(JOB.if).toContain("startsWith(github.event.pull_request.head.ref, 'diverger/')");
-    // El environment diverger-app solo admite main (harness#660): con otra rama base, GitHub no lanzaría el job y la
-    // integración quedaría con un job en rojo. Se salta antes, como cualquier PR que no es de una tarea.
-    expect(JOB.if).toContain("github.event.pull_request.base.ref == github.event.repository.default_branch");
+    // push a main: el environment diverger-app solo admite main. Con pull_request corría en refs/pull/<n>/merge y se
+    // rechazaba (harness#1222); pull_request_target GitHub lo restringe en los repositorios públicos (harness#1223).
+    expect(Object.keys(WF.on)).toEqual(["push"]);
+    expect(WF.on.push?.branches).toEqual(["main"]);
+    const pr = WF.jobs.pr;
+    expect(pr?.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    const buscar = pr?.steps.find((s) => s.id === "pr");
+    expect(buscar?.run).toContain('repos/$REPO/commits/$SHA/pulls');
+    expect(buscar?.run).toContain("merged_at != null");
+    expect(buscar?.run).toContain('.head.repo.full_name == \\"$REPO\\"');
+    expect(JOB.if).toBe("startsWith(needs.pr.outputs.rama, 'diverger/')");
+    expect(JOB.env.RAMA).toBe("${{ needs.pr.outputs.rama }}");
   });
 
   it("sin permisos en el workflow y solo lectura del contenido en el job", () => {
@@ -53,10 +57,10 @@ describe("forma de diverger-tarjeta.yml", () => {
     expect(JOB.permissions).toEqual({ contents: "read" });
   });
 
-  it("no ejecuta código de la PR: la rama base y solo el script y los ajustes", () => {
+  it("no ejecuta código de la PR: el commit de main y solo el script y los ajustes", () => {
     const checkout = JOB.steps.find((p) => p.uses?.startsWith("actions/checkout@") && !p.with?.repository);
     expect(checkout?.with).toEqual({
-      ref: "${{ github.event.pull_request.base.ref }}",
+      ref: "${{ github.sha }}",
       "persist-credentials": false,
       "sparse-checkout": ".diverger\n.github/diverger\n",
     });
