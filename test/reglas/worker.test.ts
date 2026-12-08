@@ -332,7 +332,7 @@ describe("forma del workflow del worker", () => {
     expect(orden).toContain("--cap-drop ALL");
     expect(orden).toContain("--security-opt no-new-privileges");
     expect(orden).not.toMatch(/--privileged|--env-file|docker\.sock|--network host|RUNNER_TEMP|GITHUB_/);
-    expect([...orden.matchAll(/-e ([A-Za-z_]+)=/g)].map((m) => m[1])).toEqual(["HOME", "CI", "npm_config_cache", "npm_config_update_notifier"]);
+    expect([...orden.matchAll(/-e ([A-Za-z_]+)=/g)].map((m) => m[1])).toEqual(["HOME", "CI", "npm_config_cache", "npm_config_update_notifier", "DIVERGER_TAREA"]);
     // Solo la instalación tiene red; npm run check, que ejecuta el código del modelo, no (harness#81).
     expect(orden).toContain('--network "$1"');
     expect(comprobar).toContain("ejecutar bridge 'npm ci --no-audit --no-fund'");
@@ -1881,10 +1881,12 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
     expect(readFileSync(join(wt, ".git"), "utf8")).toBe(gitdir);
   });
 
-  it("el contenedor no recibe ninguna variable del job", () => {
-    expect(comprobar(1, { ANTHROPIC_API_KEY: "sk-prueba", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc" }).codigo).toBe(0);
+  it("el contenedor no recibe ninguna variable del job, salvo el id de la tarea", () => {
+    // Solo DIVERGER_TAREA, con la tarea que el job ya comprobó, para la comprobación de exportaciones (harness#1225).
+    expect(comprobar(1, { ANTHROPIC_API_KEY: "sk-prueba", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc", TAREA: "TA-001" }).codigo).toBe(0);
     const registrado = readFileSync(registro, "utf8");
     expect(registrado).toContain(`${valor("WORKTREE")}:/trabajo`);
+    expect(registrado).toContain("DIVERGER_TAREA=TA-001");
     expect(registrado).not.toMatch(/sk-prueba|oidc|ANTHROPIC|ACTIONS_ID_TOKEN|RUNNER_TEMP|GITHUB_/);
   });
 

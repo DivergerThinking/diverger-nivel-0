@@ -12,12 +12,13 @@
     "lint": "eslint .",
     "lint:openapi": "node scripts/lint-openapi.mjs",
     "lint:deps": "depcruise app lib src web --config .dependency-cruiser.cjs",
+    "lint:exports": "node scripts/exportaciones.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "build": "npm run gen && vite build && tsc -p tsconfig.server.json",
     "dev": "vite",
     "start": "node dist/server/app/main.js",
-    "check": "npm run gen && npm run lint && npm run lint:openapi && npm run lint:deps && npm run typecheck && npm test"
+    "check": "npm run gen && npm run lint && npm run lint:openapi && npm run lint:deps && npm run lint:exports && npm run typecheck && npm test"
   },
   "dependencies": {
     "@fastify/static": "^10.1.7",

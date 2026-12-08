@@ -58,6 +58,7 @@ ejecutar() {  # ejecutar <red> <orden>
   docker run --rm --name "$contenedor" --pull missing --network "$1" \
     --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
     -e HOME=/tmp -e CI=true -e npm_config_cache=/tmp/.npm -e npm_config_update_notifier=false \
+    -e DIVERGER_TAREA="${TAREA:-}" \
     -v "$WORKTREE:/trabajo" -w /trabajo \
     "$IMAGEN_COMPROBACIONES" bash -c "$2"
 }
