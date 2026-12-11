@@ -134,6 +134,30 @@ describe("quién lanzó la ejecución", () => {
   });
 });
 
+describe("quién lanzó el bucle, para la PR de sus correcciones (harness HU-CAL-08)", () => {
+  it("es quien lanzó esa ejecución del bucle, con su id y su nombre", async () => {
+    const r = await lanzador({ ejecuciones: lanzadoPorElBucle("joselcs"), usuarios: PERSONAS }, "--bucle", "800", "prestamos");
+    expect(r.errores).toBe("");
+    expect(JSON.parse(r.salida)).toEqual({ login: "joselcs", id: 1234567, nombre: "José Luis Calvo",
+      ejecucion: `https://github.com/${REPO}/actions/runs/800` });
+  });
+
+  it("falla si la ejecución no es del bucle o es el de otra iniciativa", async () => {
+    const delWorker = await lanzador({ ejecuciones: lanzadoPorElBucle("joselcs"), usuarios: PERSONAS }, "--bucle", "900", "prestamos");
+    expect(delWorker.codigo).toBe(1);
+    expect(delWorker.errores).toContain("La ejecución 900 no es del bucle");
+    const deOtra = await lanzador({ ejecuciones: lanzadoPorElBucle("joselcs", "otra"), usuarios: PERSONAS }, "--bucle", "800", "prestamos");
+    expect(deOtra.codigo).toBe(1);
+    expect(deOtra.errores).toContain("no el bucle de prestamos");
+  });
+
+  it("falla si el bucle lo lanzó una App", async () => {
+    const r = await lanzador({ ejecuciones: lanzadoPorElBucle("diverger-harness[bot]"), usuarios: PERSONAS }, "--bucle", "800", "prestamos");
+    expect(r.codigo).toBe(1);
+    expect(r.errores).toContain("que no es una persona");
+  });
+});
+
 describe("lecturas de la API de GitHub con fallos pasajeros (harness#794)", () => {
   const RUTA = `/repos/${REPO}/pulls/55`;
   type Api = (path: string) => Promise<unknown>;

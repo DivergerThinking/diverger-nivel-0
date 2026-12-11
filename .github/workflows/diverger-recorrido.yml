@@ -1,0 +1,472 @@
+name: diverger-recorrido
+
+# Un intento de la validación de las pantallas al terminar el bucle (HU-CAL-08, ADR 0093 del harness). Lo llama
+# diverger-bucle.yml cuando el bucle para con «done» y staging ya sirve el último commit de la rama base: hasta tres
+# veces, porque «recorrer otra vez» repite el recorrido sin desplegar nada después de reescribir sus comprobaciones.
+# Los pasos están en .github/diverger/recorrido.sh:
+#
+#   escribir     El agente escritor-recorrido de diverger-quality escribe el recorrido desde el plan de pruebas manuales
+#                (intento 1) o reescribe las comprobaciones que pidió la decisión anterior. Solo ve spec/ y el plan.
+#   recorrer     recorrer.mjs entra en staging con Chromium y una cuenta de cada rol, sin ningún modelo.
+#   diagnosticar El agente diagnosticador-recorrido clasifica cada comprobación que falla, con su evidencia.
+#   decidir      correcciones.py del núcleo, sin modelo: corregir (abre la PR de las tareas de corrección, y al
+#                integrarse diverger-plan.yml relanza el bucle, que retoma la ejecución), recorrer otra vez o terminar.
+#
+# Es un workflow aparte porque las cuentas de validación (diverger-validacion y diverger-validacion-empleado) miran en
+# GCP el fichero del workflow que define el job, el job_workflow_ref (ADR 0007 y 0020 del harness): solo aceptan los
+# tokens de este fichero, de main y de los repositorios que tiene infra/entornos/gcp.sh del harness, no los del bucle
+# ni los de un worker. Los jobs con la clave de Anthropic no tienen id-token ni token de GitHub en el paso del agente, y
+# el job que tiene los tokens de las cuentas no ejecuta ningún modelo. Ningún worker ve el recorrido: va en artefactos
+# de la ejecución del bucle, nunca al repositorio.
+
+on:
+  workflow_call:
+    inputs:
+      initiative:
+        required: true
+        type: string
+      intento:
+        description: 1 escribe el recorrido; 2 y 3 reescriben lo que pidió la decisión anterior y vuelven a recorrer
+        required: true
+        type: string
+      url:
+        description: URL de la aplicación en staging, la del despliegue del último commit de la rama base
+        required: true
+        type: string
+      sha:
+        description: Commit que sirve staging
+        required: true
+        type: string
+    outputs:
+      siguiente:
+        description: corregir, recorrer-otra-vez o terminar
+        value: ${{ jobs.decidir.outputs.siguiente }}
+
+permissions:
+  contents: read
+
+jobs:
+  escribir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # La clave de la App, para descargar diverger-quality y el núcleo del harness, es un secreto del environment
+    # diverger-app, que solo admite main (G2, harness#660, ADR 0037 del harness).
+    environment:
+      name: diverger-app
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      INICIATIVA: ${{ inputs.initiative }}
+      INTENTO: ${{ inputs.intento }}
+      SHA: ${{ inputs.sha }}
+      NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
+      NUCLEO: ${{ github.workspace }}/.diverger-nucleo
+      APLICACION: ${{ github.workspace }}/aplicacion
+    steps:
+      - name: Validar las entradas
+        run: |
+          fallar() { echo "::error::$1"; exit 1; }
+          [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
+          [[ "$INTENTO" =~ ^[1-3]$ ]] || fallar "El intento «$INTENTO» no es 1, 2 ni 3"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fallar "El commit «$SHA» no es un sha"
+          [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
+          echo "TRABAJO=$RUNNER_TEMP/recorrido" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # El commit que sirve staging: de él salen spec/ y el plan. El agente nunca ve src/ ni web/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: aplicacion
+          persist-credentials: false
+      - name: Token de lectura del núcleo
+        id: token-nucleo
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Diverger-ExP-Harness
+          permission-contents: read
+      # diverger-quality depende del núcleo: sin él, Claude Code no carga el plugin y el agente no existe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
+          ref: ${{ env.NUCLEO_REF }}
+          token: ${{ steps.token-nucleo.outputs.token }}
+          path: .diverger-nucleo
+          persist-credentials: false
+          sparse-checkout: |
+            plugins/diverger
+            plugins/diverger-quality
+      # Del intento anterior: el recorrido, su plan y la decisión con las comprobaciones que hay que reescribir.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.intento != '1'
+        with:
+          name: diverger-recorrido-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/suite
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.intento != '1'
+        with:
+          name: diverger-decision-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}
+      - name: Plan de pruebas
+        if: inputs.intento == '1'
+        run: bash .github/diverger/recorrido.sh plan
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Instalar Claude Code
+        id: claude
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.296
+          echo "bin=$(npm prefix -g)/bin" >> "$GITHUB_OUTPUT"
+      # El único paso con la clave de Anthropic: sin token de GitHub ni de GCP, con el PATH fijo (recorrido.sh).
+      - name: Escribir el recorrido
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          CLAUDE_BIN: ${{ steps.claude.outputs.bin }}
+          BASH_ENV: ""
+          ENV: ""
+        run: bash .github/diverger/recorrido.sh escribir
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: diverger-recorrido-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/suite/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
+
+  # Sin ningún modelo: es el único job con los tokens de las cuentas de validación.
+  recorrer:
+    needs: escribir
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: diverger-app
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write # Para los tokens de la cuenta de IT y la del empleado (ADR 0059 del harness).
+    env:
+      INICIATIVA: ${{ inputs.initiative }}
+      INTENTO: ${{ inputs.intento }}
+      URL: ${{ inputs.url }}
+      SHA: ${{ inputs.sha }}
+      NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
+      RECORRIDO: ${{ github.workspace }}/.diverger-nucleo/plugins/diverger-quality/recorrido
+      WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      RUN_HASH: ${{ vars.GCP_RUN_HASH }}
+    steps:
+      - name: Validar las entradas
+        run: |
+          fallar() { echo "::error::$1"; exit 1; }
+          [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
+          [[ "$INTENTO" =~ ^[1-3]$ ]] || fallar "El intento «$INTENTO» no es 1, 2 ni 3"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fallar "El commit «$SHA» no es un sha"
+          [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
+          # Solo Cloud Run de este proyecto (#597, G3 del harness): el token de validación vale para la API de cualquier
+          # aplicación de staging que la tenga en sus cuentas, así que no se envía a otro sitio. Las dos formas de la URL:
+          # https://<servicio>-<hash del proyecto>-<región>.a.run.app y https://<servicio>-<número>.<región>.run.app.
+          numero=${WIF_PROVIDER#projects/}; numero=${numero%%/*}
+          [[ "$RUN_HASH" =~ ^[a-z0-9]+$ && "$URL" =~ ^https://[a-z0-9-]+-${RUN_HASH}-[a-z0-9]+\.a\.run\.app/?$ ]] \
+            || [[ "$numero" =~ ^[0-9]+$ && "$URL" =~ ^https://[a-z0-9-]+-${numero}\.[a-z0-9-]+\.run\.app/?$ ]] \
+            || fallar "La URL «$URL» no es la de un servicio de Cloud Run de este proyecto. Si lo es, falta la variable GCP_RUN_HASH del repositorio: .\\infra\\titular.ps1 validacion del harness"
+          echo "TRABAJO=$RUNNER_TEMP/recorrido" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Token de lectura del núcleo
+        id: token-nucleo
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Diverger-ExP-Harness
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
+          ref: ${{ env.NUCLEO_REF }}
+          token: ${{ steps.token-nucleo.outputs.token }}
+          path: .diverger-nucleo
+          persist-credentials: false
+          sparse-checkout: plugins/diverger-quality/recorrido
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: diverger-recorrido-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/suite
+      # Al repetirlo, el resultado del primer recorrido: si staging sirve otro commit, el resultado lo dice.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.intento != '1'
+        continue-on-error: true
+        with:
+          name: diverger-resultado-${{ inputs.initiative }}-1
+          path: ${{ env.TRABAJO }}/anterior
+      - name: Audiencia del token
+        id: audiencia
+        run: |
+          config=$(curl -sSf --retry 3 --retry-all-errors "${URL%/}/api/config") \
+            || { echo "::error::La aplicación no responde en ${URL%/}/api/config"; exit 1; }
+          cliente=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("googleClientId") or "")' <<<"$config")
+          test -n "$cliente" || { echo "::error::La aplicación no tiene GOOGLE_CLIENT_ID: su API protegida responde 503 (ADR 0020 del harness)"; exit 1; }
+          echo "cliente=$cliente" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        id: auth-it
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_VALIDATION_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.audiencia.outputs.cliente }}
+          id_token_include_email: true
+          create_credentials_file: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        id: auth-empleado
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_VALIDATION_EMPLEADO_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.audiencia.outputs.cliente }}
+          id_token_include_email: true
+          create_credentials_file: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      # Playwright y su Chromium, con la versión fijada en package-lock.json (ADR 0059 del harness).
+      - name: Instalar Playwright
+        working-directory: ${{ env.RECORRIDO }}
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Recorrer las pantallas
+        env:
+          DIVERGER_ID_TOKEN_IT: ${{ steps.auth-it.outputs.id_token }}
+          DIVERGER_ID_TOKEN_EMPLEADO: ${{ steps.auth-empleado.outputs.id_token }}
+        run: bash .github/diverger/recorrido.sh recorrer
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: diverger-resultado-${{ inputs.initiative }}-${{ inputs.intento }}
+          path: ${{ env.TRABAJO }}/resultado/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # También si el recorrido no se pudo hacer: el diagnóstico dice por qué, y la decisión termina.
+  diagnosticar:
+    needs: [escribir, recorrer]
+    if: always() && needs.escribir.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: diverger-app
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      INICIATIVA: ${{ inputs.initiative }}
+      INTENTO: ${{ inputs.intento }}
+      SHA: ${{ inputs.sha }}
+      NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
+      NUCLEO: ${{ github.workspace }}/.diverger-nucleo
+      APLICACION: ${{ github.workspace }}/aplicacion
+    steps:
+      - name: Validar las entradas
+        run: |
+          fallar() { echo "::error::$1"; exit 1; }
+          [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
+          [[ "$INTENTO" =~ ^[1-3]$ ]] || fallar "El intento «$INTENTO» no es 1, 2 ni 3"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fallar "El commit «$SHA» no es un sha"
+          [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
+          echo "TRABAJO=$RUNNER_TEMP/recorrido" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # El código que vio el recorrido: el commit que sirve staging.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: aplicacion
+          persist-credentials: false
+      - name: Token de lectura del núcleo
+        id: token-nucleo
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Diverger-ExP-Harness
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
+          ref: ${{ env.NUCLEO_REF }}
+          token: ${{ steps.token-nucleo.outputs.token }}
+          path: .diverger-nucleo
+          persist-credentials: false
+          sparse-checkout: |
+            plugins/diverger
+            plugins/diverger-quality
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: diverger-recorrido-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/suite
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: diverger-resultado-${{ inputs.initiative }}-${{ inputs.intento }}
+          path: ${{ env.TRABAJO }}/resultado
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Instalar Claude Code
+        id: claude
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.296
+          echo "bin=$(npm prefix -g)/bin" >> "$GITHUB_OUTPUT"
+      # El único paso con la clave de Anthropic: sin token de GitHub ni de GCP, con el PATH fijo (recorrido.sh).
+      - name: Diagnosticar
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          CLAUDE_BIN: ${{ steps.claude.outputs.bin }}
+          BASH_ENV: ""
+          ENV: ""
+        run: bash .github/diverger/recorrido.sh diagnosticar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: diverger-diagnostico-${{ inputs.initiative }}-${{ inputs.intento }}
+          path: ${{ env.TRABAJO }}/diagnostico/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Sin ningún modelo. Lee y deja el run.json del bucle en el artefacto diverger-bucle-<iniciativa> de esta misma
+  # ejecución, que es el que recupera el siguiente lanzamiento del bucle (bucle-estado.sh).
+  decidir:
+    needs: [escribir, diagnosticar]
+    if: always() && needs.escribir.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: diverger-app
+      deployment: false
+    permissions:
+      contents: read
+      actions: read # Para saber quién lanzó el bucle (scripts/lanzador.mjs).
+    outputs:
+      siguiente: ${{ steps.decidir.outputs.siguiente }}
+    env:
+      INICIATIVA: ${{ inputs.initiative }}
+      INTENTO: ${{ inputs.intento }}
+      BASE: ${{ github.ref_name }}
+      NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
+      NUCLEO: ${{ github.workspace }}/.diverger-nucleo
+      APLICACION: ${{ github.workspace }}/aplicacion
+    steps:
+      - name: Validar las entradas
+        run: |
+          fallar() { echo "::error::$1"; exit 1; }
+          [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
+          [[ "$INTENTO" =~ ^[1-3]$ ]] || fallar "El intento «$INTENTO» no es 1, 2 ni 3"
+          [[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "La rama base no es válida"
+          [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
+          echo "TRABAJO=$RUNNER_TEMP/recorrido" >> "$GITHUB_ENV"
+          echo "BUCLE=$RUNNER_TEMP/bucle" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # La rama base de ahora, no la del principio del bucle: de ella sale la rama de las correcciones.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          path: aplicacion
+          persist-credentials: false
+      - name: Token de lectura del núcleo
+        id: token-nucleo
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Diverger-ExP-Harness
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
+          ref: ${{ env.NUCLEO_REF }}
+          token: ${{ steps.token-nucleo.outputs.token }}
+          path: .diverger-nucleo
+          persist-credentials: false
+          sparse-checkout: plugins/diverger/server
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: diverger-bucle-${{ inputs.initiative }}
+          path: ${{ env.BUCLE }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: diverger-recorrido-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/suite
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: diverger-diagnostico-${{ inputs.initiative }}-${{ inputs.intento }}
+          path: ${{ env.TRABAJO }}/diagnostico
+      - name: Decidir
+        id: decidir
+        run: bash .github/diverger/recorrido.sh decidir
+      # El gasto y la ronda, para el siguiente lanzamiento del bucle. overwrite: el job bucle ya lo subió.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.decidir.outcome == 'success'
+        with:
+          name: diverger-bucle-${{ inputs.initiative }}
+          path: ${{ env.BUCLE }}/run.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.decidir.outcome == 'success'
+        with:
+          name: diverger-decision-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/decision.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.decidir.outputs.siguiente == 'corregir'
+        with:
+          node-version: "22"
+      # Quién lanzó el bucle, según GitHub y no según el modelo: sus commits lo dicen, y el CI lo compara (EN-OPS-06).
+      - name: Quién lanzó el bucle
+        id: lanzador
+        if: steps.decidir.outputs.siguiente == 'corregir'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          persona=$(node scripts/lanzador.mjs --bucle "$GITHUB_RUN_ID" "$INICIATIVA") \
+            || { echo "::error::No se sabe quién lanzó el bucle"; exit 1; }
+          jq -r '"login=\(.login)", "id=\(.id)", "nombre=\(.nombre)"' <<< "$persona" >> "$GITHUB_OUTPUT"
+      # El token se pide al final, con la decisión tomada. Solo contenido y PR de este repositorio, como el del worker.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: token
+        if: steps.decidir.outputs.siguiente == 'corregir'
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Abrir la PR de las correcciones
+        if: steps.decidir.outputs.siguiente == 'corregir'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP: ${{ steps.token.outputs.app-slug }}
+          LANZADO_POR: ${{ steps.lanzador.outputs.login }}
+          LANZADO_POR_ID: ${{ steps.lanzador.outputs.id }}
+          LANZADO_POR_NOMBRE: ${{ steps.lanzador.outputs.nombre }}
+        run: bash .github/diverger/recorrido.sh corregir

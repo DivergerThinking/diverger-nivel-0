@@ -57,7 +57,7 @@ export async function quienLanzo({ api, repo, ejecucion, iniciativa, pr }) {
         + `no en la rama base de la PR (${pr.base})`);
     }
   }
-  let lanzada = worker;
+  const lanzada = worker;
   if (esBot(worker.actor?.login)) {
     // El bucle lanza los workers con el GITHUB_TOKEN del job, github-actions[bot] (harness#753); antes, con la
     // identidad del harness. Las dos acaban en [bot]. Solo hay un bucle por iniciativa a la
@@ -77,18 +77,43 @@ export async function quienLanzo({ api, repo, ejecucion, iniciativa, pr }) {
         ? `Hay ${candidatos.length} bucles de ${iniciativa} en marcha cuando empezó el worker ${ejecucion}`
         : `No se encuentra el bucle de ${iniciativa} que lanzó el worker ${ejecucion}`);
     }
-    lanzada = candidatos[0];
-    if (lanzada.actor?.login === ACTIONS) {
-      // Con el GITHUB_TOKEN de un job solo lanza el bucle diverger-plan.yml, al integrarse la PR del plan
-      // (harness#711). La persona es quien subió la rama del plan: el actor del push que abrió esa PR.
-      lanzada = await quienSubioElPlan({ api, repo, iniciativa, bucle: lanzada });
-    }
+    return personaDelBucle({ api, repo, iniciativa, bucle: candidatos[0] });
   }
+  return personaDeLaEjecucion(api, lanzada);
+}
+
+async function personaDeLaEjecucion(api, lanzada) {
   const login = lanzada.actor?.login ?? "";
   if (!login || esBot(login)) {
     throw new Error(`La ejecución ${lanzada.id} la lanzó ${login || "nadie"}, que no es una persona`);
   }
   return { ...await persona(api, login), ejecucion: lanzada.html_url };
+}
+
+/** La persona que lanzó el bucle `bucle` (la ejecución de diverger-bucle.yml): su actor o, si lo lanzó
+ * diverger-plan.yml con el GITHUB_TOKEN al integrarse la PR del plan (harness#711), quien subió la rama del plan. */
+async function personaDelBucle({ api, repo, iniciativa, bucle }) {
+  let lanzada = bucle;
+  if (lanzada.actor?.login === ACTIONS) {
+    lanzada = await quienSubioElPlan({ api, repo, iniciativa, bucle: lanzada });
+  }
+  return personaDeLaEjecucion(api, lanzada);
+}
+
+/**
+ * Persona que lanzó la ejecución `ejecucion` de diverger-bucle.yml de `iniciativa`: la de las PR de las tareas de
+ * corrección que abre su validación de las pantallas (harness HU-CAL-08, ADR 0093). Comprueba con los datos de GitHub
+ * que la ejecución es del bucle y de esa iniciativa. Lanza un Error con el motivo si no se puede saber.
+ */
+export async function quienLanzoElBucle({ api, repo, ejecucion, iniciativa }) {
+  if (!/^\d+$/.test(String(ejecucion))) throw new Error(`El id de la ejecución «${ejecucion}» no es válido`);
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(iniciativa ?? "")) throw new Error(`La iniciativa «${iniciativa ?? ""}» no es válida`);
+  const bucle = await api(`repos/${repo}/actions/runs/${ejecucion}`);
+  if (ruta(bucle.path) !== WORKFLOW_BUCLE) throw new Error(`La ejecución ${ejecucion} no es del bucle (${WORKFLOW_BUCLE})`);
+  if (bucle.display_title !== `diverger-bucle ${iniciativa}`) {
+    throw new Error(`La ejecución ${ejecucion} es «${bucle.display_title ?? ""}», no el bucle de ${iniciativa}`);
+  }
+  return personaDelBucle({ api, repo, iniciativa, bucle });
 }
 
 /**
@@ -176,14 +201,17 @@ export function apiDeGitHub(token = process.env.GH_TOKEN ?? process.env.GITHUB_T
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [ejecucion, iniciativa] = process.argv.slice(2);
+  // Con --bucle, la ejecución es la del bucle y no la del worker (la validación de las pantallas, harness HU-CAL-08).
+  const bucle = process.argv[2] === "--bucle";
+  const [ejecucion, iniciativa] = process.argv.slice(bucle ? 3 : 2);
   const repo = process.env.GITHUB_REPOSITORY ?? "";
   if (!ejecucion || !repo) {
-    console.error("Uso: GITHUB_REPOSITORY=<dueño>/<repo> node scripts/lanzador.mjs <id del job del worker> <iniciativa>");
+    console.error("Uso: GITHUB_REPOSITORY=<dueño>/<repo> node scripts/lanzador.mjs [--bucle] <id del job del worker o del bucle> <iniciativa>");
     process.exit(2);
   }
   try {
-    console.log(JSON.stringify(await quienLanzo({ api: apiDeGitHub(), repo, ejecucion, iniciativa })));
+    const quien = bucle ? quienLanzoElBucle : quienLanzo;
+    console.log(JSON.stringify(await quien({ api: apiDeGitHub(), repo, ejecucion, iniciativa })));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

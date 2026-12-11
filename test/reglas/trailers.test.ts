@@ -447,6 +447,47 @@ describe.skipIf(!HAY_GIT)("«Lanzado por» en la descripción de la PR del harne
   });
 });
 
+describe.skipIf(!HAY_GIT)("PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08)", () => {
+  const LANZADO_POR_JOSELCS = { ejecuciones: lanzadoPorElBucle("joselcs"), usuarios: PERSONAS };
+  const CUERPO_CORRECCION = `Tareas de corrección de \`prestamos\`.\n\nLanzado por @joselcs. Bucle: https://github.com/${REPO}/actions/runs/800\n`;
+
+  it("la lanzó quien lanzó el bucle que enlaza, y el CI la acepta desde plan/<iniciativa>-<id del bucle>", async () => {
+    commitDelHarness("joselcs");
+    expect(await comprobarPR(LANZADO_POR_JOSELCS, CUERPO_CORRECCION, "plan/prestamos-800")).toEqual({ codigo: 0, errores: "" });
+  });
+
+  it("el CI falla si el trailer es de otra persona que la que lanzó el bucle", async () => {
+    commitDelHarness("ana-lopez");
+    const { codigo, errores } = await comprobarPR(LANZADO_POR_JOSELCS, CUERPO_CORRECCION, "plan/prestamos-800");
+    expect(codigo).toBe(1);
+    expect(errores).toContain("Diverger-Iniciado-por: ana-lopez; la lanzó joselcs");
+  });
+
+  it("el CI falla si la rama no es la del plan de la iniciativa y la ejecución del bucle", async () => {
+    commitDelHarness("joselcs");
+    for (const rama of ["plan/otra-800", "plan/prestamos-801", "plan/prestamos"]) {
+      const { codigo, errores } = await comprobarPR(LANZADO_POR_JOSELCS, CUERPO_CORRECCION, rama);
+      expect(codigo, rama).toBe(1);
+      expect(errores).toContain(`La rama ${rama} no es la de las correcciones del bucle 800 (plan/prestamos-800)`);
+    }
+  });
+
+  it("el CI falla si la ejecución enlazada es la de un worker y no la del bucle", async () => {
+    commitDelHarness("joselcs");
+    const cuerpo = CUERPO_CORRECCION.replace("runs/800", "runs/900");
+    const { codigo, errores } = await comprobarPR(LANZADO_POR_JOSELCS, cuerpo, "plan/prestamos-900");
+    expect(codigo).toBe(1);
+    expect(errores).toContain("no es la de un bucle");
+  });
+
+  it("fuera de una rama plan/, el enlace al bucle no sirve y se pide el del worker", async () => {
+    commitDelHarness("joselcs");
+    const { codigo, errores } = await comprobarPR(LANZADO_POR_JOSELCS, CUERPO_CORRECCION, RAMA);
+    expect(codigo).toBe(1);
+    expect(errores).toContain("la PR no enlaza el job del worker");
+  });
+});
+
 describe("job trailers del CI", () => {
   const ci = parse(readFileSync(join(RAIZ, ".github", "workflows", "ci.yml"), "utf8")) as {
     jobs: Record<string, { permissions?: Record<string, string>; steps: { uses?: string; with?: Record<string, unknown>; env?: Record<string, string>; run?: string }[] }>;

@@ -6,6 +6,9 @@
 // worker y «Lanzado por»; sin número, de PR_CUERPO), PR_AUTOR (quien la abrió), PR_RAMA
 // (diverger/<iniciativa>/<tarea>) y PR_BASE (su rama base), y pregunta a la API de GitHub con
 // GH_TOKEN (scripts/lanzador.mjs).
+// La PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08, ADR 0093) la abre la identidad
+// del harness desde plan/<iniciativa>-<id del bucle> y enlaza su ejecución del bucle («Bucle: …/actions/runs/<id>»):
+// sus commits se comparan con quien lanzó ese bucle.
 // Excepción (harness#528): en las ramas de mantenimiento del kit de evaluación del harness,
 // diverger/reinicio/<número> y diverger/ajustes/<número>, los commits del harness llevan los cuatro
 // trailers, pero no se comparan con una ejecución del worker: los hacen preparar-nivel-0.yml y
@@ -15,7 +18,7 @@
 // «Lanzado por @login», y ese login es el Diverger-Iniciado-por de sus commits (EN-OPS-07, ADR 0047 del harness).
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { apiDeGitHub, correoNoreply, esBot, persona as personaDeGitHub, quienLanzo } from "./lanzador.mjs";
+import { apiDeGitHub, correoNoreply, esBot, persona as personaDeGitHub, quienLanzo, quienLanzoElBucle } from "./lanzador.mjs";
 
 export const TRAILERS = {
   rol: "Diverger-Rol", modelo: "Diverger-Modelo", tarea: "Diverger-Tarea", iniciadoPor: "Diverger-Iniciado-por",
@@ -119,6 +122,28 @@ export function ejecucionDelCuerpo(cuerpo) {
   return /Job del worker: \S*\/actions\/runs\/(\d+)/.exec(cuerpo ?? "")?.[1];
 }
 
+/** El id de la ejecución del bucle que enlaza la descripción de la PR de las correcciones («Bucle: …/actions/runs/<id>»). */
+export function bucleDelCuerpo(cuerpo) {
+  return /(?:^|\s)Bucle: \S*\/actions\/runs\/(\d+)/.exec(cuerpo ?? "")?.[1];
+}
+
+/**
+ * Quién lanzó la PR de las tareas de corrección que abre la validación de las pantallas del bucle (harness HU-CAL-08,
+ * ADR 0093): su rama es plan/<iniciativa>-<id de la ejecución del bucle> y su descripción enlaza esa ejecución. La iniciativa sale
+ * del título de esa ejecución, que da GitHub, y la rama tiene que ser la de su plan. Lanza un Error con el motivo.
+ */
+export async function quienLanzoLaCorreccion({ api, repo, ejecucion, rama }) {
+  if (!/^\d+$/.test(String(ejecucion))) throw new Error(`El id de la ejecución del bucle «${ejecucion}» no es válido`);
+  const bucle = await api(`repos/${repo}/actions/runs/${ejecucion}`);
+  const iniciativa = /^diverger-bucle ([a-z0-9][a-z0-9-]{0,63})$/.exec(bucle.display_title ?? "")?.[1];
+  if (!iniciativa) throw new Error(`La ejecución ${ejecucion} no es la de un bucle («${bucle.display_title ?? ""}»)`);
+  // La rama lleva el id de la ejecución del bucle que la abrió: una PR no puede tomar prestado el bucle de otra.
+  if (rama !== `plan/${iniciativa}-${ejecucion}`) {
+    throw new Error(`La rama ${rama ?? ""} no es la de las correcciones del bucle ${ejecucion} (plan/${iniciativa}-${ejecucion})`);
+  }
+  return quienLanzoElBucle({ api, repo, ejecucion, iniciativa });
+}
+
 /** La iniciativa y la tarea de la rama de un worker, diverger/<iniciativa>/<tarea>. */
 export function ramaDelWorker(rama) {
   const partes = /^diverger\/([a-z0-9][a-z0-9-]{0,63})\/([^/]+)$/.exec(rama ?? "");
@@ -207,6 +232,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (!sinDescripcion) errores.push(...problemasDeLaPr(lista, { autor, cuerpo }));
   errores.push(...await comprobar(lista, () => {
     if (sinDescripcion) throw new Error("no se pudo leer la descripción de la PR");
+    // La PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08): la lanzó quien lanzó
+    // el bucle que enlaza.
+    const bucle = /^plan\//.test(process.env.PR_RAMA ?? "") ? bucleDelCuerpo(cuerpo) : undefined;
+    if (bucle) {
+      return quienLanzoLaCorreccion({ api, repo: process.env.GITHUB_REPOSITORY ?? "", ejecucion: bucle,
+        rama: process.env.PR_RAMA });
+    }
     const ejecucion = ejecucionDelCuerpo(cuerpo);
     if (!ejecucion) throw new Error("la PR no enlaza el job del worker que la abrió");
     const rama = ramaDelWorker(process.env.PR_RAMA);

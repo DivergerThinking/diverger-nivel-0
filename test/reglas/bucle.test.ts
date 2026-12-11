@@ -186,7 +186,7 @@ describe("análisis de las tareas bloqueadas (HU-EJE-11, ADR 0078 del harness)",
   };
 
   it("va en un job aparte, después del bucle, y solo si se subió su run.json", () => {
-    expect(JOB.outputs).toEqual({ estado: "${{ steps.estado.outcome }}" });
+    expect(JOB.outputs).toEqual({ estado: "${{ steps.estado.outcome }}", terminado: "${{ steps.bucle.outcome }}" });
     expect(ANALISIS.needs).toBe("bucle");
     expect(ANALISIS.if).toBe("always() && needs.bucle.outputs.estado == 'success'");
     expect(ANALISIS.permissions).toEqual({ contents: "read", "id-token": "write", issues: "write" });

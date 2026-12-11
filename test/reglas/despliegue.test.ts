@@ -251,11 +251,12 @@ describe("la clave de la App solo en el environment diverger-app", () => {
     expect(texto).toMatch(/^ {2}workflow_dispatch:/m);
   });
 
-  it("los jobs que piden el token de la App son los del bucle y su análisis, el worker, la tarjeta y el plan", () => {
+  it("los jobs que piden el token de la App son los del bucle y su análisis, la validación de las pantallas, el worker, la tarjeta y el plan", () => {
     const conClave = todos.filter(({ cuerpo }) => cuerpo.includes("secrets.DIVERGER_HARNESS_APP_KEY"));
     expect(conClave.map(({ nombre, job }) => `${nombre}/${job}`).sort()).toEqual([
-      "diverger-bucle.yml/analisis", "diverger-bucle.yml/bucle", "diverger-plan.yml/abrir", "diverger-tarjeta.yml/hecho",
-      "diverger-worker.yml/worker"]);
+      "diverger-bucle.yml/analisis", "diverger-bucle.yml/bucle", "diverger-plan.yml/abrir", "diverger-recorrido.yml/decidir",
+      "diverger-recorrido.yml/diagnosticar", "diverger-recorrido.yml/escribir", "diverger-recorrido.yml/recorrer",
+      "diverger-tarjeta.yml/hecho", "diverger-worker.yml/worker"]);
   });
 
   it("cada token de la App se pide con client-id, no con app-id, que está obsoleta (harness#1142)", () => {
