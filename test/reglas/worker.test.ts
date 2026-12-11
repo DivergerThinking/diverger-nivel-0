@@ -543,6 +543,7 @@ describe("forma del workflow del worker", () => {
 // Pasos ejecutados de verdad, como los ejecuta GitHub: bash -eo pipefail.
 const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
 const HAY_JQ = HAY_BASH && spawnSync("bash", ["-c", "command -v jq"]).status === 0;
+const HAY_PYTHON = HAY_BASH && spawnSync("bash", ["-c", "command -v python3"]).status === 0;
 // Las comprobaciones del worker corren en un contenedor sin git (harness#533): ahí estas pruebas se saltan.
 const HAY_GIT = spawnSync("git", ["--version"]).status === 0;
 
@@ -1902,6 +1903,65 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
     expect(r.codigo).toBe(2);
     expect(r.salida).toContain("No se puede deshacer");
     expect(readFileSync(registro, "utf8")).not.toMatch(/^run /m);
+  });
+
+  // harness HU-CAL-09 (ADR 0093): después de npm run check, fuera del contenedor, pantallas_tarea.py del núcleo comprueba
+  // que web/ tiene las pantallas y operaciones de la tarea. Lo que falta va al log, que recibe el intento siguiente.
+  function pantallasFalsas(codigo: number, mensaje = ""): string {
+    const script = join(dir, ".diverger-dev", "plugins", "diverger", "server", "pantallas_tarea.py");
+    escribir(dirname(script), "pantallas_tarea.py", [
+      "import sys",
+      'sys.stdout.reconfigure(encoding="utf-8")',
+      `open(${JSON.stringify(registro)}, "a").write("pantallas " + " ".join(sys.argv[1:]) + "\\n")`,
+      `print(${JSON.stringify(mensaje)})`,
+      `sys.exit(${codigo})`,
+      "",
+    ].join("\n"));
+    return script;
+  }
+
+  it.skipIf(!HAY_PYTHON)("si falta una operación de la tarea, queda en rojo y lo que falta va al log", () => {
+    pantallasFalsas(1, "Falta la operación prestamos.entregarEquipo en la pantalla prestamos-mostrador.");
+    const r = comprobar(1, { TAREA: "TA-001" });
+    expect(r.codigo).toBe(1);
+    expect(readFileSync(join(temp, "comprobaciones"), "utf8").trim()).toBe("rojo");
+    const log = readFileSync(join(temp, "comprobaciones-1.log"), "utf8");
+    expect(log).toContain("Falta la operación prestamos.entregarEquipo en la pantalla prestamos-mostrador.");
+    expect(r.salida).toContain("Falta la operación prestamos.entregarEquipo");
+    // Con el worktree, la iniciativa y la tarea del job, y fuera del contenedor (no es una orden de docker).
+    const registrado = readFileSync(registro, "utf8");
+    expect(registrado).toContain(`pantallas --proyecto ${valor("WORKTREE")} --iniciativa demo --tarea TA-001`);
+    expect(registrado).not.toMatch(/^run .*pantallas_tarea/m);
+  });
+
+  it.skipIf(!HAY_PYTHON)("con las pantallas de la tarea en web/, sigue en verde", () => {
+    pantallasFalsas(0);
+    expect(comprobar(1, { TAREA: "TA-001" }).codigo).toBe(0);
+    expect(readFileSync(join(temp, "comprobaciones"), "utf8").trim()).toBe("verde");
+    expect(readFileSync(registro, "utf8")).toContain("pantallas --proyecto");
+  });
+
+  it.skipIf(!HAY_PYTHON)("si no puede comprobar las pantallas, queda en rojo: falla cerrado", () => {
+    pantallasFalsas(2, "No se pueden comprobar las pantallas de la tarea");
+    const r = comprobar(1, { TAREA: "TA-001" });
+    expect(r.codigo).toBe(1);
+    expect(readFileSync(join(temp, "comprobaciones-1.log"), "utf8")).toContain("No se han podido comprobar las pantallas");
+  });
+
+  it.skipIf(!HAY_PYTHON)("con npm run check en rojo, también dice lo que falta de las pantallas", () => {
+    pantallasFalsas(1, "Falta la pantalla prestamos-mostrador.");
+    const r = comprobar(1, { TAREA: "TA-001", CODIGO_CHECK: "1" });
+    expect(r.codigo).toBe(1);
+    const log = readFileSync(join(temp, "comprobaciones-1.log"), "utf8");
+    expect(log).toContain("::error::orden del modelo");
+    expect(log).toContain("Falta la pantalla prestamos-mostrador.");
+  });
+
+  it("con un núcleo sin pantallas_tarea.py, avisa y no lo comprueba", () => {
+    // Un DIVERGER_HARNESS_REF de antes de HU-CAL-09: el worker sigue como antes.
+    const r = comprobar(1);
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain("no se comprueban las pantallas de la tarea");
   });
 
   it("en rojo imprime el final del log sin órdenes de workflow", () => {

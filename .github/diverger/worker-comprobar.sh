@@ -73,6 +73,24 @@ fi
 reponer
 limpiar_fuera  # Lo que las comprobaciones dejen fuera de esas rutas no llega a la PR.
 
+# Las pantallas y operaciones de la tarea (HU-CAL-09 y ADR 0093 del harness): pantallas_tarea.py del núcleo busca en
+# web/ el id de cada pantalla de la tarea y la llamada a la ruta de cada operación que le toca. Corre fuera del
+# contenedor, después de reponer el worktree, y solo lee ficheros: no ejecuta nada del modelo. Lo que falta va al log,
+# que recibe el intento siguiente. Si no puede comprobarlo (sale con 2), falla cerrado: una tarea sin comprobar no
+# llega a la PR. Con un núcleo anterior que no lo tiene (DIVERGER_HARNESS_REF viejo), avisa y sigue como antes.
+pantallas="${PANTALLAS_PY:-${GITHUB_WORKSPACE:-.}/.diverger-dev/plugins/diverger/server/pantallas_tarea.py}"
+if [ -f "$pantallas" ]; then
+  echo '$ pantallas_tarea.py' >> "$log"
+  python3 "$pantallas" --proyecto "$WORKTREE" --iniciativa "${INICIATIVA:-}" --tarea "${TAREA:-}" >> "$log" 2>&1
+  resultado=$?
+  if [ "$resultado" -eq 2 ]; then
+    echo "No se han podido comprobar las pantallas de la tarea: la tarea no pasa sin comprobarlas." >> "$log"
+  fi
+  [ "$resultado" -eq 0 ] || codigo=1
+else
+  echo "::warning::El núcleo descargado no tiene pantallas_tarea.py: no se comprueban las pantallas de la tarea"
+fi
+
 if [ "$codigo" -eq 0 ]; then
   echo verde > "$RUNNER_TEMP/comprobaciones"
   echo "Comprobaciones en verde en el intento $intento"
