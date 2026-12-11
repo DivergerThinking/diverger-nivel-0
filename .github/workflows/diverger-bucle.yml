@@ -18,6 +18,9 @@ run-name: diverger-bucle ${{ inputs.initiative }}
 # métricas (EN-TEL-02, ADR 0017 del harness). Unas vistas de BigQuery lo unen al coste y al tiempo
 # de la telemetría de los workers. Sin GCP_WIF_PROVIDER y GCP_TELEMETRY_SA el bucle no arranca: la comprobación
 # previa (EN-GP-04, ADR 0049 del harness) para el job antes de lanzar ningún worker.
+#
+# Cuando el bucle para con «done», los jobs staging y recorrido-<n> validan las pantallas en staging y, si les falta
+# algo, abren las tareas de corrección (HU-CAL-08, ADR 0093 del harness): ver el comentario del job staging.
 
 on:
   workflow_dispatch:
@@ -69,9 +72,11 @@ jobs:
     environment:
       name: diverger-app
       deployment: false
-    # Para el job «analisis»: solo analiza si se recuperó el estado y, por tanto, se subió el run.json del bucle.
+    # Para el job «analisis»: solo analiza si se recuperó el estado y, por tanto, se subió el run.json del bucle. Para la
+    # validación de las pantallas: el paso «Bucle» solo acaba bien si el bucle para con «done» (bucle.py del núcleo).
     outputs:
       estado: ${{ steps.estado.outcome }}
+      terminado: ${{ steps.bucle.outcome }}
     permissions:
       contents: read
       id-token: write # Solo para la cuenta de telemetría: la comprobación previa, el arranque y el final (ADR 0017).
@@ -170,6 +175,7 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_TELEMETRY_SA }}
       - name: Bucle
+        id: bucle
         env:
           GH_TOKEN: ${{ github.token }}
           GCP_ARRANQUE: ${{ steps.gcp-arranque.outcome }}
@@ -359,3 +365,81 @@ jobs:
             gcloud logging write diverger-ejecucion "$linea" --payload-type=json --project "$GCP_PROJECT_ID" --quiet
           done < "$filas"
           echo "Registradas $(grep -c . "$filas") filas en el log diverger-ejecucion"
+
+  # Validación de las pantallas al terminar (HU-CAL-08, ADR 0093 del harness). Cuando el bucle para con «done», este job
+  # espera a que staging sirva el último commit de la rama base, sin modelo y con el GITHUB_TOKEN del job, que solo lee
+  # despliegues. Después, diverger-recorrido.yml escribe el recorrido de navegador, recorre staging, diagnostica lo que
+  # falla y decide. Si decide corregir, abre la PR de las tareas de corrección desde plan/<iniciativa>-<id de esta
+  # ejecución>; al integrarse, diverger-plan.yml relanza el bucle, que retoma la ejecución con ellas y, al volver a
+  # terminar, vuelve a validar. Si decide recorrer otra vez, el intento siguiente reescribe las comprobaciones del
+  # recorrido que estaban mal y recorre el mismo despliegue. Si decide terminar, el resumen del job lleva el informe.
+  # Sin las variables de las cuentas de validación, o sin despliegue en staging, no hay nada que recorrer.
+  staging:
+    needs: bucle
+    if: always() && needs.bucle.outputs.terminado == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      url: ${{ steps.staging.outputs.url }}
+      sha: ${{ steps.staging.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Esperar el despliegue en staging
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUENTA_VALIDACION: ${{ vars.GCP_VALIDATION_SA }}
+          CUENTA_EMPLEADO: ${{ vars.GCP_VALIDATION_EMPLEADO_SA }}
+        run: bash .github/diverger/recorrido.sh staging
+
+  # Hasta tres intentos: el primero escribe el recorrido; los otros dos, solo si el anterior decide recorrer otra vez,
+  # reescriben las comprobaciones que estaban mal. El último ya no puede reescribir (MAX_REESCRITURAS del núcleo).
+  recorrido-1:
+    needs: staging
+    if: always() && needs.staging.outputs.url != ''
+    permissions:
+      contents: read
+      actions: read
+      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
+    uses: ./.github/workflows/diverger-recorrido.yml
+    with:
+      initiative: ${{ inputs.initiative }}
+      intento: "1"
+      url: ${{ needs.staging.outputs.url }}
+      sha: ${{ needs.staging.outputs.sha }}
+    secrets: inherit
+
+  recorrido-2:
+    needs: [staging, recorrido-1]
+    if: always() && needs.recorrido-1.outputs.siguiente == 'recorrer-otra-vez'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
+    uses: ./.github/workflows/diverger-recorrido.yml
+    with:
+      initiative: ${{ inputs.initiative }}
+      intento: "2"
+      url: ${{ needs.staging.outputs.url }}
+      sha: ${{ needs.staging.outputs.sha }}
+    secrets: inherit
+
+  recorrido-3:
+    needs: [staging, recorrido-2]
+    if: always() && needs.recorrido-2.outputs.siguiente == 'recorrer-otra-vez'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
+    uses: ./.github/workflows/diverger-recorrido.yml
+    with:
+      initiative: ${{ inputs.initiative }}
+      intento: "3"
+      url: ${{ needs.staging.outputs.url }}
+      sha: ${{ needs.staging.outputs.sha }}
+    secrets: inherit
