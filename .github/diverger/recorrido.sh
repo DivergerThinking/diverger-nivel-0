@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Validación de las pantallas al terminar el bucle y sus rondas de corrección (HU-CAL-08, ADR 0093 del harness). Cuando
 # el bucle para con «done», diverger-bucle.yml espera a que staging sirva el último commit de la rama base y llama a
-# diverger-recorrido.yml, un intento cada vez: escribir el recorrido, recorrer staging, diagnosticar lo que falla y
-# decidir qué hacer. Este script es cada paso de esos jobs:
+# diverger-recorrido.yml: generar el recorrido, recorrer staging, diagnosticar lo que falla y decidir qué hacer. Este script es cada paso de esos jobs:
 #
 #   recorrido.sh staging      Espera el despliegue en staging del último commit de la rama base y da su URL y su sha.
 #                             Sin modelo; con el GITHUB_TOKEN del job, que solo lee despliegues.
 #   recorrido.sh plan         El plan de pruebas manuales de la iniciativa, con plan_pruebas del núcleo y sin modelo.
-#   recorrido.sh escribir     El agente escritor-recorrido escribe el recorrido (intento 1) o reescribe las comprobaciones
-#                             que pidió la decisión anterior. Paso con la clave de Anthropic: sin token de GitHub ni de GCP.
+#   recorrido.sh escribir     Genera el recorrido sin modelo, con generar-recorrido.mjs de diverger-quality, desde el plan
+#                             de pruebas y el contrato de pantallas (harness#1342). Sin ninguna clave ni token.
 #   recorrido.sh recorrer     Recorre staging con recorrer.mjs, sin modelo, con los tokens de las cuentas de validación.
 #   recorrido.sh diagnosticar El agente diagnosticador-recorrido clasifica cada comprobación que falla. Paso con la clave
 #                             de Anthropic: sin token de GitHub ni de GCP.
-#   recorrido.sh decidir      correcciones.py del núcleo decide, sin modelo: corregir, recorrer otra vez o terminar.
+#   recorrido.sh decidir      correcciones.py del núcleo decide, sin modelo: corregir o terminar.
 #                             Actualiza run.json del bucle y escribe las tareas de corrección.
 #   recorrido.sh corregir     Abre la PR de las tareas de corrección desde plan/<iniciativa>-<id del bucle>, con la
 #                             identidad del harness. Al integrarse, diverger-plan.yml relanza el bucle. Sin modelo.
@@ -118,38 +117,14 @@ PY
     exit 0 ;;
 
   escribir)
-    : "${APLICACION:?}" "${NUCLEO:?}" "${TRABAJO:?}" "${INTENTO:?}"
+    # El recorrido sale sin ningún modelo del plan de pruebas y del contrato de pantallas (harness#1342, ADR 0093): no
+    # hace falta la clave de Anthropic, no cuesta nada y no se reescribe. Cada intento lo genera igual.
+    : "${APLICACION:?}" "${NUCLEO:?}" "${TRABAJO:?}"
     suite="$TRABAJO/suite"
     mkdir -p "$suite"
-    if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-      motivo="Fallo del harness: sin ANTHROPIC_API_KEY en los secretos del repositorio, así que no hay recorrido."
-      jq -n --arg m "$motivo" '{estado: "fallo-del-harness", motivo: $m, intentos: [], costeUsd: 0}' > "$suite/generacion.json"
-      rm -f "$suite/recorrido.mjs"
-      resumen "### Recorrido" "" "$motivo"
-      echo 0 > "$suite/coste-escritura.txt"
-      exit 0
-    fi
-    aislar
-    generar="$NUCLEO/plugins/diverger-quality/recorrido/generar-recorrido.mjs"
-    total=0
-    if [ "$INTENTO" = 1 ]; then
-      node "$generar" --proyecto "$APLICACION" --plan "$suite/plan-pruebas.json" --salida "$suite"
-      total=$(numero "$(jqr '.costeUsd // 0' "$suite/generacion.json" 2>/dev/null)")
-    else
-      # Las comprobaciones que la decisión anterior pidió reescribir, con su motivo (el diagnóstico, que es un dato).
-      n=$(jqr '.reescribir | length' "$TRABAJO/decision.json" 2>/dev/null) || fallar "No ha llegado la decisión anterior"
-      for ((i = 0; i < n; i++)); do
-        id=$(jqr ".reescribir[$i].comprobacion" "$TRABAJO/decision.json")
-        motivo=$(jqr ".reescribir[$i].motivo" "$TRABAJO/decision.json")
-        [[ "$id" =~ ^P-[0-9]{1,4}$ ]] || { echo "::warning::La comprobación «$id» no es válida: no se reescribe"; continue; }
-        node "$generar" --proyecto "$APLICACION" --plan "$suite/plan-pruebas.json" --salida "$suite" \
-          --reescribir "$id" --motivo "$motivo"
-        coste=$(numero "$(jqr '.costeUsd // 0' "$suite/generacion.json" 2>/dev/null)")
-        total=$(awk -v a="$total" -v b="$coste" 'BEGIN { printf "%.6f", a + b }')
-      done
-    fi
-    # Lo que ha costado escribir en este intento: decidir lo suma al gasto de la ejecución.
-    echo "$total" > "$suite/coste-escritura.txt"
+    node "$NUCLEO/plugins/diverger-quality/recorrido/generar-recorrido.mjs" --proyecto "$APLICACION" \
+      --plan "$suite/plan-pruebas.json" --salida "$suite" || fallar "No se ha podido generar el recorrido"
+    echo 0 > "$suite/coste-escritura.txt"
     exit 0 ;;
 
   recorrer)
@@ -203,14 +178,12 @@ PY
     opciones=(--project "$APLICACION" --initiative "$INICIATIVA" --diagnostico "$diagnostico"
       --coste-usd "$(numero "$(cat "$TRABAJO/suite/coste-escritura.txt" 2>/dev/null)")" --salida "$TRABAJO/decision.json")
     [ -f "$TRABAJO/suite/plan-pruebas.json" ] && opciones+=(--plan "$TRABAJO/suite/plan-pruebas.json")
-    # El último intento ya no puede reescribir el recorrido: no hay otro recorrido detrás.
-    [ "$INTENTO" = "${ULTIMO_INTENTO:-3}" ] && opciones+=(--no-reescribible)
     python3 "$NUCLEO/plugins/diverger/server/correcciones.py" "${opciones[@]}" || fallar "No se ha podido decidir la corrección"
     # El run.json con la ronda y el gasto vuelve al artefacto del bucle: el siguiente lanzamiento lo recupera.
     cp "$carpeta/run.json" "$BUCLE/run.json"
     siguiente=$(jqr '.siguiente' "$TRABAJO/decision.json")
     case "$siguiente" in
-      corregir|recorrer-otra-vez|terminar) ;;
+      corregir|terminar) ;;
       *) fallar "La decisión «$siguiente» no existe" ;;
     esac
     salida "siguiente=$siguiente"

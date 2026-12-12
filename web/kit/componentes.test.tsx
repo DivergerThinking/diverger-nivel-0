@@ -95,6 +95,26 @@ describe("kit", () => {
     expect(screen.getByText("No hay préstamos vencidos.")).toBeTruthy();
   });
 
+  it("las marcas del contrato de pantallas: operacion pone data-operacion y nombre pone name (harness#1342)", async () => {
+    const { rerender } = render(
+      <Formulario etiqueta="Pedir un equipo" alEnviar={() => undefined} operacion="prestamos.pedirEquipo">
+        <Selector etiqueta="Equipo" nombre="id" opciones={[{ id: "e1", texto: "Portátil" }]} valor="e1" alCambiar={() => undefined} />
+        <Campo etiqueta="Fecha de devolución" nombre="fechaDevolucion" tipo="date" valor="" alCambiar={() => undefined} />
+        <Boton enviar operacion="prestamos.otra">Pedir</Boton>
+      </Formulario>,
+    );
+    expect(screen.getByRole("form", { name: "Pedir un equipo" }).getAttribute("data-operacion")).toBe("prestamos.pedirEquipo");
+    expect(screen.getByRole("button", { name: "Pedir" }).getAttribute("data-operacion")).toBe("prestamos.otra");
+    expect(screen.getByLabelText("Fecha de devolución").getAttribute("name")).toBe("fechaDevolucion");
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("e1");
+    expect(await fallosDeAccesibilidad()).toEqual([]);
+    rerender(<Tabla etiqueta="Equipos" operacion="prestamos.listarEquipos" columnas={[{ id: "nombre", titulo: "Nombre" }]} filas={[]} vacia="No hay equipos." />);
+    expect(screen.getByText("No hay equipos.").getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+    rerender(<Tabla etiqueta="Equipos" operacion="prestamos.listarEquipos" columnas={[{ id: "nombre", titulo: "Nombre" }]} filas={[{ id: "e1", nombre: "Portátil" }]} />);
+    expect(screen.getByRole("grid", { name: "Equipos" }).getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+  });
+
   it("ListaVacia y Aviso: el error se anuncia con alert y el éxito con status", () => {
     render(
       <>

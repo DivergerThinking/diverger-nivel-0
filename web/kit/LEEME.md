@@ -72,6 +72,23 @@ El tema oscuro, el de Diverger, va por defecto. El claro se aplica con la prefer
 <DialogoConfirmacion abierto={confirmando} titulo="¿Borrar el equipo?" mensaje="No se puede deshacer." textoConfirmar="Borrar" alConfirmar={borrar} alCancelar={() => setConfirmando(false)} />
 ```
 
+## El contrato de pantallas
+
+El recorrido de staging no busca textos: busca marcas, con los ids de `pantallas.md` y los operationId de los contratos (ADR 0093 del harness, #1342). Cada pantalla pone:
+
+- `operacion="<operationId>"` en el `Formulario` o el `Boton` que lanza una operación que escribe, y en la `Tabla` que enseña el resultado de una que lee (también la marca su mensaje de vacía). Sale como `data-operacion`.
+- `nombre` en cada `Campo` y `Selector`, igual que la propiedad del cuerpo en el contrato (`fechaDevolucion`) o el parámetro de la ruta que elige la persona (`id`). Sale como `name`.
+
+```tsx
+<Formulario etiqueta="Entregar un equipo" operacion="prestamos.entregarEquipo" alEnviar={entregar}>
+  <Selector etiqueta="Equipo" nombre="id" opciones={reservados} valor={id} alCambiar={setId} />
+  <Campo etiqueta="Fecha de devolución" nombre="fechaDevolucion" tipo="date" valor={fecha} alCambiar={setFecha} />
+  <Boton enviar variante="primario">Entregar</Boton>
+</Formulario>
+```
+
+`data-pantalla` en la raíz de la pantalla y `data-ir-a` en su entrada del menú no los pone ninguna pantalla: los ponen `App.tsx` y `Menu`. El núcleo comprueba las marcas antes de cada PR y la tarea falla con la que falta.
+
 ## Tests
 
 `componentes.test.tsx` prueba cada componente por su rol y su nombre y pasa `axe-core` sin fallos. Las pantallas se prueban igual, con Testing Library, como `web/ejemplo/Saludo.test.tsx`. El contraste en la pantalla real lo comprueban las pruebas de navegador en staging.
