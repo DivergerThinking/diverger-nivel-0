@@ -368,11 +368,10 @@ jobs:
 
   # Validación de las pantallas al terminar (HU-CAL-08, ADR 0093 del harness). Cuando el bucle para con «done», este job
   # espera a que staging sirva el último commit de la rama base, sin modelo y con el GITHUB_TOKEN del job, que solo lee
-  # despliegues. Después, diverger-recorrido.yml escribe el recorrido de navegador, recorre staging, diagnostica lo que
+  # despliegues. Después, diverger-recorrido.yml genera sin modelo el recorrido de navegador, recorre staging, diagnostica lo que
   # falla y decide. Si decide corregir, abre la PR de las tareas de corrección desde plan/<iniciativa>-<id de esta
   # ejecución>; al integrarse, diverger-plan.yml relanza el bucle, que retoma la ejecución con ellas y, al volver a
-  # terminar, vuelve a validar. Si decide recorrer otra vez, el intento siguiente reescribe las comprobaciones del
-  # recorrido que estaban mal y recorre el mismo despliegue. Si decide terminar, el resumen del job lleva el informe.
+  # terminar, vuelve a validar. Si decide terminar, el resumen del job lleva el informe.
   # Sin las variables de las cuentas de validación, o sin despliegue en staging, no hay nada que recorrer.
   staging:
     needs: bucle
@@ -397,8 +396,8 @@ jobs:
           CUENTA_EMPLEADO: ${{ vars.GCP_VALIDATION_EMPLEADO_SA }}
         run: bash .github/diverger/recorrido.sh staging
 
-  # Hasta tres intentos: el primero escribe el recorrido; los otros dos, solo si el anterior decide recorrer otra vez,
-  # reescriben las comprobaciones que estaban mal. El último ya no puede reescribir (MAX_REESCRITURAS del núcleo).
+  # Un solo intento: el recorrido sale sin modelo del contrato de pantallas y no se reescribe (harness#1342). Antes había
+  # hasta tres, uno por reescritura.
   recorrido-1:
     needs: staging
     if: always() && needs.staging.outputs.url != ''
@@ -410,36 +409,6 @@ jobs:
     with:
       initiative: ${{ inputs.initiative }}
       intento: "1"
-      url: ${{ needs.staging.outputs.url }}
-      sha: ${{ needs.staging.outputs.sha }}
-    secrets: inherit
-
-  recorrido-2:
-    needs: [staging, recorrido-1]
-    if: always() && needs.recorrido-1.outputs.siguiente == 'recorrer-otra-vez'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
-    uses: ./.github/workflows/diverger-recorrido.yml
-    with:
-      initiative: ${{ inputs.initiative }}
-      intento: "2"
-      url: ${{ needs.staging.outputs.url }}
-      sha: ${{ needs.staging.outputs.sha }}
-    secrets: inherit
-
-  recorrido-3:
-    needs: [staging, recorrido-2]
-    if: always() && needs.recorrido-2.outputs.siguiente == 'recorrer-otra-vez'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
-    uses: ./.github/workflows/diverger-recorrido.yml
-    with:
-      initiative: ${{ inputs.initiative }}
-      intento: "3"
       url: ${{ needs.staging.outputs.url }}
       sha: ${{ needs.staging.outputs.sha }}
     secrets: inherit

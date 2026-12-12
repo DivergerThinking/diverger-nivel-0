@@ -1,16 +1,16 @@
 name: diverger-recorrido
 
-# Un intento de la validación de las pantallas al terminar el bucle (HU-CAL-08, ADR 0093 del harness). Lo llama
-# diverger-bucle.yml cuando el bucle para con «done» y staging ya sirve el último commit de la rama base: hasta tres
-# veces, porque «recorrer otra vez» repite el recorrido sin desplegar nada después de reescribir sus comprobaciones.
+# La validación de las pantallas al terminar el bucle (HU-CAL-08, ADR 0093 del harness). Lo llama diverger-bucle.yml
+# cuando el bucle para con «done» y staging ya sirve el último commit de la rama base. El recorrido sale sin modelo del
+# contrato de pantallas, así que no se reescribe ni se repite (harness#1342).
 # Los pasos están en .github/diverger/recorrido.sh:
 #
-#   escribir     El agente escritor-recorrido de diverger-quality escribe el recorrido desde el plan de pruebas manuales
-#                (intento 1) o reescribe las comprobaciones que pidió la decisión anterior. Solo ve spec/ y el plan.
+#   escribir     generar-recorrido.mjs de diverger-quality genera el recorrido sin modelo desde el plan de pruebas
+#                manuales y el contrato de pantallas (las marcas data-pantalla, data-ir-a y data-operacion).
 #   recorrer     recorrer.mjs entra en staging con Chromium y una cuenta de cada rol, sin ningún modelo.
 #   diagnosticar El agente diagnosticador-recorrido clasifica cada comprobación que falla, con su evidencia.
 #   decidir      correcciones.py del núcleo, sin modelo: corregir (abre la PR de las tareas de corrección, y al
-#                integrarse diverger-plan.yml relanza el bucle, que retoma la ejecución), recorrer otra vez o terminar.
+#                integrarse diverger-plan.yml relanza el bucle, que retoma la ejecución) o terminar.
 #
 # Es un workflow aparte porque las cuentas de validación (diverger-validacion y diverger-validacion-empleado) miran en
 # GCP el fichero del workflow que define el job, el job_workflow_ref (ADR 0007 y 0020 del harness): solo aceptan los
@@ -26,7 +26,7 @@ on:
         required: true
         type: string
       intento:
-        description: 1 escribe el recorrido; 2 y 3 reescriben lo que pidió la decisión anterior y vuelven a recorrer
+        description: Siempre 1; se queda por compatibilidad, porque el recorrido ya no se reescribe
         required: true
         type: string
       url:
@@ -39,7 +39,7 @@ on:
         type: string
     outputs:
       siguiente:
-        description: corregir, recorrer-otra-vez o terminar
+        description: corregir o terminar
         value: ${{ jobs.decidir.outputs.siguiente }}
 
 permissions:
@@ -48,7 +48,7 @@ permissions:
 jobs:
   escribir:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     # La clave de la App, para descargar diverger-quality y el núcleo del harness, es un secreto del environment
     # diverger-app, que solo admite main (G2, harness#660, ADR 0037 del harness).
     environment:
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # El commit que sirve staging: de él salen spec/ y el plan. El agente nunca ve src/ ni web/.
+      # El commit que sirve staging: de él salen spec/ y el plan.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
@@ -90,7 +90,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Diverger-ExP-Harness
           permission-contents: read
-      # diverger-quality depende del núcleo: sin él, Claude Code no carga el plugin y el agente no existe.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
@@ -101,36 +100,13 @@ jobs:
           sparse-checkout: |
             plugins/diverger
             plugins/diverger-quality
-      # Del intento anterior: el recorrido, su plan y la decisión con las comprobaciones que hay que reescribir.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.intento != '1'
-        with:
-          name: diverger-recorrido-${{ inputs.initiative }}
-          path: ${{ env.TRABAJO }}/suite
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.intento != '1'
-        with:
-          name: diverger-decision-${{ inputs.initiative }}
-          path: ${{ env.TRABAJO }}
       - name: Plan de pruebas
-        if: inputs.intento == '1'
         run: bash .github/diverger/recorrido.sh plan
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - name: Instalar Claude Code
-        id: claude
-        run: |
-          npm install -g @anthropic-ai/claude-code@2.1.296
-          echo "bin=$(npm prefix -g)/bin" >> "$GITHUB_OUTPUT"
-      # El único paso con la clave de Anthropic: sin token de GitHub ni de GCP, con el PATH fijo (recorrido.sh).
-      - name: Escribir el recorrido
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
-          CLAUDE_BIN: ${{ steps.claude.outputs.bin }}
-          BASH_ENV: ""
-          ENV: ""
+      # Sin ningún modelo ni clave: el recorrido sale del plan y del contrato de pantallas (harness#1342).
+      - name: Generar el recorrido
         run: bash .github/diverger/recorrido.sh escribir
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
