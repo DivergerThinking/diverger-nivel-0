@@ -1,5 +1,8 @@
 // Así se prueba una pantalla (ADR 0053 del harness): con Testing Library, la API simulada con fetch y una sesión de
 // prueba. Se comprueba lo que ve la persona y que la llamada lleva el token.
+// Lo que la pantalla pinta con la respuesta de la API se busca con findBy… o dentro de waitFor, como el saludo: nunca con
+// getBy… justo después de esperar a la tabla o la lista que lo contiene, que puede pintarse vacía antes de la respuesta y
+// hacer que el test falle al azar en el CI (harness#1359).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";

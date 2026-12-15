@@ -292,3 +292,24 @@ describe("la clave de la App solo en el environment diverger-app", () => {
     }
   });
 });
+
+// Las acciones de artefactos en Node.js 24 (harness#1339): la v4 de upload-artifact corre en Node.js 20, que GitHub ha
+// dejado obsoleto, y deja de funcionar cuando lo retire, con el run.json del bucle, el recorrido y el diagnóstico.
+// Todas en la misma versión, por sha, para que no vuelvan a mezclarse.
+describe("acciones de artefactos", () => {
+  const VERSIONES: Record<string, string> = {
+    "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+    "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+  };
+
+  it("upload-artifact y download-artifact van en la misma versión con Node.js 24 en todos los workflows", () => {
+    let usos = 0;
+    for (const { nombre, texto } of workflows) {
+      for (const [, accion, version] of texto.matchAll(/uses: (actions\/(?:upload|download)-artifact)@(.+)$/gm)) {
+        expect(version, `${nombre}: ${accion}`).toBe(VERSIONES[accion ?? ""]);
+        usos++;
+      }
+    }
+    expect(usos).toBeGreaterThan(0);
+  });
+});

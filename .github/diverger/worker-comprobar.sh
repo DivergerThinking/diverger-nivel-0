@@ -63,10 +63,14 @@ ejecutar() {  # ejecutar <red> <orden>
     "$IMAGEN_COMPROBACIONES" bash -c "$2"
 }
 # Solo la instalación tiene red; las comprobaciones, que ejecutan el código del modelo, no.
+# node_modules se borra y se instala en cada intento (W11 de EN-SEC-03, harness#1245): git clean sin -x no lo toca, y el
+# código del modelo en un intento podría dejar en él un node_modules/.bin/tsc falso para que el siguiente saliera en verde.
 codigo=0
-if [ ! -d "$WORKTREE/node_modules" ]; then
-  ejecutar bridge 'npm ci --no-audit --no-fund' > "$log" 2>&1 || codigo=$?
+if ! rm -rf "$WORKTREE/node_modules"; then
+  echo "::error::No se puede borrar node_modules del worktree antes de instalar"
+  exit 2
 fi
+ejecutar bridge 'npm ci --no-audit --no-fund' > "$log" 2>&1 || codigo=$?
 if [ "$codigo" -eq 0 ]; then
   ejecutar none 'npm run check' >> "$log" 2>&1 || codigo=$?
 fi

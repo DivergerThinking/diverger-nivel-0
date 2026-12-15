@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Validación de las pantallas al terminar el bucle y sus rondas de corrección (HU-CAL-08, ADR 0093 del harness). Cuando
 # el bucle para con «done», diverger-bucle.yml espera a que staging sirva el último commit de la rama base y llama a
-# diverger-recorrido.yml, un intento cada vez: escribir el recorrido, recorrer staging, diagnosticar lo que falla y
-# decidir qué hacer. Este script es cada paso de esos jobs:
+# diverger-recorrido.yml: generar el recorrido, recorrer staging, diagnosticar lo que falla y decidir qué hacer. Este script es cada paso de esos jobs:
 #
 #   recorrido.sh staging      Espera el despliegue en staging del último commit de la rama base y da su URL y su sha.
-#                             Sin modelo; con el GITHUB_TOKEN del job, que solo lee despliegues.
+#                             Mira también su CI (harness#1359): si falla, relanza una vez los jobs fallidos y, si
+#                             vuelve a fallar, deja en fallo-ci.json los jobs y su log y da ci=fallido, sin esperar más.
+#                             Sin modelo; con el GITHUB_TOKEN del job, que lee despliegues y relanza ejecuciones.
 #   recorrido.sh plan         El plan de pruebas manuales de la iniciativa, con plan_pruebas del núcleo y sin modelo.
-#   recorrido.sh escribir     El agente escritor-recorrido escribe el recorrido (intento 1) o reescribe las comprobaciones
-#                             que pidió la decisión anterior. Paso con la clave de Anthropic: sin token de GitHub ni de GCP.
+#   recorrido.sh escribir     Genera el recorrido sin modelo, con generar-recorrido.mjs de diverger-quality, desde el plan
+#                             de pruebas y el contrato de pantallas (harness#1342). Sin ninguna clave ni token.
 #   recorrido.sh recorrer     Recorre staging con recorrer.mjs, sin modelo, con los tokens de las cuentas de validación.
 #   recorrido.sh diagnosticar El agente diagnosticador-recorrido clasifica cada comprobación que falla. Paso con la clave
 #                             de Anthropic: sin token de GitHub ni de GCP.
-#   recorrido.sh decidir      correcciones.py del núcleo decide, sin modelo: corregir, recorrer otra vez o terminar.
+#   recorrido.sh decidir      correcciones.py del núcleo decide, sin modelo: corregir o terminar. Con CI_FALLIDO=fallido,
+#                             desde fallo-ci.json: la tarea de reparación del CI, COR-R<ronda>-CI (harness#1359).
 #                             Actualiza run.json del bucle y escribe las tareas de corrección.
 #   recorrido.sh corregir     Abre la PR de las tareas de corrección desde plan/<iniciativa>-<id del bucle>, con la
 #                             identidad del harness. Al integrarse, diverger-plan.yml relanza el bucle. Sin modelo.
@@ -44,6 +46,33 @@ jqr() { "${JQ:-jq}" -r "$@" | tr -d '\r'; }
 # Un coste en USD como número; 0 si no lo es.
 numero() { [[ "${1:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] && printf '%s' "$1" || printf '0'; }
 
+# El CI de la rama base sigue fallando tras relanzarlo (harness#1359): fallo-ci.json con el commit, la ejecución, el
+# mensaje del commit (de él sale la tarea que lo integró) y cada job que falla con el final de su log. El log sale de
+# código que escribieron los workers: el núcleo lo acota y lo sanea, y el worker lo lee como dato.
+ci_fallido() {
+  local id=$1 sha=$2 destino="${CI_FALLO:-${RUNNER_TEMP:-/tmp}/ci/fallo-ci.json}" jobs mensaje nombres registro jid nombre
+  mkdir -p "$(dirname "$destino")"
+  registro=$(mktemp)
+  jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\(.id) \(.name)"' | head -n 3) || jobs=""
+  mensaje=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.message' | head -c 2000) || mensaje=""
+  "${JQ:-jq}" -n --arg sha "$sha" --arg url "${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/$id" \
+    --arg mensaje "$mensaje" '{sha: $sha, url: $url, intentos: 2, mensaje: $mensaje, jobs: []}' > "$destino"
+  nombres=""
+  while read -r jid nombre; do
+    [[ "$jid" =~ ^[0-9]+$ ]] || continue
+    gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jid/logs" 2>/dev/null | tail -n 400 | head -c 60000 > "$registro" || true
+    "${JQ:-jq}" --arg n "$nombre" --rawfile l "$registro" '.jobs += [{nombre: $n, log: $l}]' "$destino" > "$destino.tmp" \
+      && mv "$destino.tmp" "$destino"
+    nombres="${nombres:+$nombres, }$nombre"
+  done <<< "$jobs"
+  rm -f "$registro"
+  echo "::warning::El CI de $sha vuelve a fallar al relanzarlo (${nombres:-sin jobs}): se pide una tarea de reparación"
+  resumen "## Validación de las pantallas" "" \
+    "Sin validación de las pantallas: el CI de \`$sha\` en $GITHUB_REF_NAME falla y vuelve a fallar al relanzarlo (${nombres:-no se sabe qué job}), así que no se despliega. Se pide una tarea de reparación del CI."
+  salida "sha=$sha" "ci=fallido"
+}
+
 modo="${1:-}"
 case "$modo" in
   staging)
@@ -63,6 +92,7 @@ case "$modo" in
       exit 0
     fi
     inicio=$(date +%s)
+    relanzado=""
     while :; do
       # El último commit de la rama base, cada vez: si se integra otro mientras tanto, se espera el suyo.
       sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq '.sha') || fallar "GitHub no ha dado el último commit de $GITHUB_REF_NAME"
@@ -89,6 +119,26 @@ case "$modo" in
           resumen "## Validación de las pantallas" "" "Sin validación de las pantallas: el despliegue de \`$sha\` en staging ha fallado."
           exit 0 ;;
       esac
+      # El CI del commit (harness#1359): sin él en verde no hay despliegue que esperar. Se relanza una vez para descartar
+      # un test inestable; si vuelve a fallar, no se espera al tope.
+      ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=$GITHUB_REF_NAME&head_sha=$sha&per_page=1" \
+        --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion // "-") \(.run_attempt // 1)"' 2>/dev/null) || ci=""
+      read -r ci_id ci_estado ci_fin ci_intento <<< "$ci"
+      if [[ "${ci_id:-}" =~ ^[0-9]+$ && "${ci_estado:-}" = completed && "${ci_fin:-}" =~ ^(failure|timed_out)$ ]]; then
+        if [[ "${ci_intento:-1}" =~ ^[0-9]+$ ]] && [ "${ci_intento:-1}" -ge 2 ]; then
+          ci_fallido "$ci_id" "$sha"
+          exit 0
+        fi
+        if [ "$relanzado" != "$ci_id" ]; then
+          relanzado=$ci_id
+          if gh run rerun "$ci_id" --failed -R "$GITHUB_REPOSITORY"; then
+            echo "::warning::El CI de $sha ha fallado: se relanzan sus jobs fallidos una vez, por si es un test inestable"
+          else
+            ci_fallido "$ci_id" "$sha"
+            exit 0
+          fi
+        fi
+      fi
       if [ $(( $(date +%s) - inicio )) -ge "$tope" ]; then
         echo "::warning::Staging no sirve $sha después de $((tope / 60)) minutos: no se recorren las pantallas"
         resumen "## Validación de las pantallas" "" "Sin validación de las pantallas: staging no sirve \`$sha\` después de $((tope / 60)) minutos."
@@ -118,38 +168,14 @@ PY
     exit 0 ;;
 
   escribir)
-    : "${APLICACION:?}" "${NUCLEO:?}" "${TRABAJO:?}" "${INTENTO:?}"
+    # El recorrido sale sin ningún modelo del plan de pruebas y del contrato de pantallas (harness#1342, ADR 0093): no
+    # hace falta la clave de Anthropic, no cuesta nada y no se reescribe. Cada intento lo genera igual.
+    : "${APLICACION:?}" "${NUCLEO:?}" "${TRABAJO:?}"
     suite="$TRABAJO/suite"
     mkdir -p "$suite"
-    if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-      motivo="Fallo del harness: sin ANTHROPIC_API_KEY en los secretos del repositorio, así que no hay recorrido."
-      jq -n --arg m "$motivo" '{estado: "fallo-del-harness", motivo: $m, intentos: [], costeUsd: 0}' > "$suite/generacion.json"
-      rm -f "$suite/recorrido.mjs"
-      resumen "### Recorrido" "" "$motivo"
-      echo 0 > "$suite/coste-escritura.txt"
-      exit 0
-    fi
-    aislar
-    generar="$NUCLEO/plugins/diverger-quality/recorrido/generar-recorrido.mjs"
-    total=0
-    if [ "$INTENTO" = 1 ]; then
-      node "$generar" --proyecto "$APLICACION" --plan "$suite/plan-pruebas.json" --salida "$suite"
-      total=$(numero "$(jqr '.costeUsd // 0' "$suite/generacion.json" 2>/dev/null)")
-    else
-      # Las comprobaciones que la decisión anterior pidió reescribir, con su motivo (el diagnóstico, que es un dato).
-      n=$(jqr '.reescribir | length' "$TRABAJO/decision.json" 2>/dev/null) || fallar "No ha llegado la decisión anterior"
-      for ((i = 0; i < n; i++)); do
-        id=$(jqr ".reescribir[$i].comprobacion" "$TRABAJO/decision.json")
-        motivo=$(jqr ".reescribir[$i].motivo" "$TRABAJO/decision.json")
-        [[ "$id" =~ ^P-[0-9]{1,4}$ ]] || { echo "::warning::La comprobación «$id» no es válida: no se reescribe"; continue; }
-        node "$generar" --proyecto "$APLICACION" --plan "$suite/plan-pruebas.json" --salida "$suite" \
-          --reescribir "$id" --motivo "$motivo"
-        coste=$(numero "$(jqr '.costeUsd // 0' "$suite/generacion.json" 2>/dev/null)")
-        total=$(awk -v a="$total" -v b="$coste" 'BEGIN { printf "%.6f", a + b }')
-      done
-    fi
-    # Lo que ha costado escribir en este intento: decidir lo suma al gasto de la ejecución.
-    echo "$total" > "$suite/coste-escritura.txt"
+    node "$NUCLEO/plugins/diverger-quality/recorrido/generar-recorrido.mjs" --proyecto "$APLICACION" \
+      --plan "$suite/plan-pruebas.json" --salida "$suite" || fallar "No se ha podido generar el recorrido"
+    echo 0 > "$suite/coste-escritura.txt"
     exit 0 ;;
 
   recorrer)
@@ -195,22 +221,27 @@ PY
     carpeta="$APLICACION/.diverger/$INICIATIVA"
     mkdir -p "$carpeta"
     cp "$BUCLE/run.json" "$carpeta/run.json"
-    diagnostico="$TRABAJO/diagnostico/diagnostico.json"
-    if [ ! -f "$diagnostico" ]; then
-      mkdir -p "$TRABAJO/diagnostico"
-      jq -n '{disponible: false, motivo: "no ha llegado el diagnóstico del recorrido"}' > "$diagnostico"
+    if [ "${CI_FALLIDO:-}" = fallido ]; then
+      # El CI de la rama base sigue fallando (harness#1359): sin recorrido, la tarea de reparación desde fallo-ci.json.
+      [ -f "$TRABAJO/ci/fallo-ci.json" ] || fallar "No ha llegado el fallo del CI (artefacto diverger-ci-$INICIATIVA)"
+      opciones=(--project "$APLICACION" --initiative "$INICIATIVA" --ci "$TRABAJO/ci/fallo-ci.json"
+        --salida "$TRABAJO/decision.json")
+    else
+      diagnostico="$TRABAJO/diagnostico/diagnostico.json"
+      if [ ! -f "$diagnostico" ]; then
+        mkdir -p "$TRABAJO/diagnostico"
+        jq -n '{disponible: false, motivo: "no ha llegado el diagnóstico del recorrido"}' > "$diagnostico"
+      fi
+      opciones=(--project "$APLICACION" --initiative "$INICIATIVA" --diagnostico "$diagnostico"
+        --coste-usd "$(numero "$(cat "$TRABAJO/suite/coste-escritura.txt" 2>/dev/null)")" --salida "$TRABAJO/decision.json")
+      [ -f "$TRABAJO/suite/plan-pruebas.json" ] && opciones+=(--plan "$TRABAJO/suite/plan-pruebas.json")
     fi
-    opciones=(--project "$APLICACION" --initiative "$INICIATIVA" --diagnostico "$diagnostico"
-      --coste-usd "$(numero "$(cat "$TRABAJO/suite/coste-escritura.txt" 2>/dev/null)")" --salida "$TRABAJO/decision.json")
-    [ -f "$TRABAJO/suite/plan-pruebas.json" ] && opciones+=(--plan "$TRABAJO/suite/plan-pruebas.json")
-    # El último intento ya no puede reescribir el recorrido: no hay otro recorrido detrás.
-    [ "$INTENTO" = "${ULTIMO_INTENTO:-3}" ] && opciones+=(--no-reescribible)
     python3 "$NUCLEO/plugins/diverger/server/correcciones.py" "${opciones[@]}" || fallar "No se ha podido decidir la corrección"
     # El run.json con la ronda y el gasto vuelve al artefacto del bucle: el siguiente lanzamiento lo recupera.
     cp "$carpeta/run.json" "$BUCLE/run.json"
     siguiente=$(jqr '.siguiente' "$TRABAJO/decision.json")
     case "$siguiente" in
-      corregir|recorrer-otra-vez|terminar) ;;
+      corregir|terminar) ;;
       *) fallar "La decisión «$siguiente» no existe" ;;
     esac
     salida "siguiente=$siguiente"
@@ -243,6 +274,7 @@ PY
     ronda=$(jqr '.ronda' "$decision")
     [[ "$ronda" =~ ^[0-9]+$ ]] || fallar "La ronda «$ronda» no es un número"
     tareas=$(jqr '.tareas | join(",")' "$decision")
+    origen=$(jqr '.origen // "recorrido"' "$decision")
     rama="plan/$INICIATIVA-$GITHUB_RUN_ID"
     repo="$GITHUB_REPOSITORY"
     cd "$APLICACION" || fallar "No está la aplicación"
@@ -254,11 +286,18 @@ PY
       --trailer "Co-authored-by: $LANZADO_POR_NOMBRE <$LANZADO_POR_ID+$LANZADO_POR@users.noreply.github.com>"
       --trailer "Diverger-Lanzar: $INICIATIVA")
     [[ "$ejecucion" =~ ^[0-9a-f]{8}$ ]] && trailers+=(--trailer "Diverger-Ejecucion: $ejecucion")
+    if [ "$origen" = ci ]; then
+      asunto="chore: tarea de reparación del CI de $INICIATIVA (ronda $ronda)"
+      titulo="chore: reparación del CI de «$INICIATIVA» (ronda $ronda)"
+    else
+      asunto="chore: tareas de corrección de las pantallas de $INICIATIVA (ronda $ronda)"
+      titulo="chore: correcciones de las pantallas de «$INICIATIVA» (ronda $ronda)"
+    fi
     git checkout --quiet -b "$rama" || fallar "No se puede crear la rama $rama"
     git add -- "${ficheros[@]}" || fallar "No se pueden añadir las tareas de corrección"
     # Sin hooks del repositorio: el commit y el push no ejecutan nada del proyecto.
     git -c core.hooksPath=/dev/null -c user.name="$APP[bot]" -c user.email="$id+$APP[bot]@users.noreply.github.com" \
-      commit --quiet -m "chore: tareas de corrección de las pantallas de $INICIATIVA (ronda $ronda)" "${trailers[@]}" \
+      commit --quiet -m "$asunto" "${trailers[@]}" \
       || fallar "No se ha podido hacer el commit de las tareas de corrección"
     git log -1 --format=%B
     git -c core.hooksPath=/dev/null push --quiet "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "HEAD:refs/heads/$rama" \
@@ -267,6 +306,17 @@ PY
     # larga que cualquier serie de comillas invertidas del texto, donde GitHub no avisa a nadie ni enlaza nada.
     bloque() { jq -Rrs '([scan("`+") | length] | max // 0) as $m | ("`" * ([3, $m + 1] | max)) as $v | "\($v)text\n\(sub("\n+$"; ""))\n\($v)"' | tr -d '\r'; }
     {
+      if [ "$origen" = ci ]; then
+      echo "Tarea de reparación del CI de la rama base de la iniciativa \`$INICIATIVA\`, ronda $ronda (harness#1359, ADR 0093 del harness)."
+      echo
+      echo "Al terminar el bucle, el CI de \`$BASE\` falló en el último commit y volvió a fallar al relanzar sus jobs fallidos, así que no es un test inestable que pase solo y la aplicación no se ha desplegado. Esta PR da de alta en \`pending\` una tarea de reparación con cada job que falla, sus tests y un extracto de su log. El worker la construye como cualquier otra tarea y lee el log como dato."
+      echo
+      echo "## Qué pasa al integrarla"
+      echo
+      echo "\`diverger-plan.yml\` relanza el bucle de \`$INICIATIVA\` (trailer \`Diverger-Lanzar\`), que construye la reparación. Cuando vuelve a terminar, se espera otra vez el CI y el despliegue y se recorre staging: como mucho hay 2 rondas de corrección, dentro del presupuesto de la ejecución."
+      echo
+      echo "## Lo que falla"
+      else
       echo "Tareas de corrección de las pantallas de la iniciativa \`$INICIATIVA\`, ronda $ronda (HU-CAL-08, ADR 0093 del harness)."
       echo
       echo "Al terminar el bucle, el recorrido de navegador entró en staging y alguna comprobación falló porque a la aplicación le falta una pantalla o una acción, o hace otra cosa. Esta PR da de alta en \`pending\` una tarea de corrección por cada una, con la comprobación, la causa y su evidencia. Los workers las construyen como cualquier otra tarea, sin ver el recorrido."
@@ -276,13 +326,14 @@ PY
       echo "\`diverger-plan.yml\` relanza el bucle de \`$INICIATIVA\` (trailer \`Diverger-Lanzar\`), que retoma la ejecución con las tareas nuevas. Cuando vuelve a terminar, se recorre staging otra vez: como mucho hay 2 rondas de corrección, dentro del presupuesto de la ejecución."
       echo
       echo "## Lo que dijo el diagnóstico"
+      fi
       echo
       jqr '.lineas[]' "$decision" | bloque
       echo
       echo "Lanzado por @$LANZADO_POR. Bucle: $GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
     } > "$TRABAJO/pr.md"
     url=$(gh pr create -R "$repo" --base "$BASE" --head "$rama" \
-      --title "chore: correcciones de las pantallas de «$INICIATIVA» (ronda $ronda)" --body-file "$TRABAJO/pr.md") \
+      --title "$titulo" --body-file "$TRABAJO/pr.md") \
       || fallar "No se ha podido abrir la PR desde $rama"
     resumen "PR de las tareas de corrección: $url"
     echo "PR abierta: $url"
