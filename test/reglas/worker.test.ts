@@ -135,8 +135,29 @@ describe("forma del workflow del worker", () => {
       "sparse-checkout": "plugins/diverger-dev\nplugins/diverger-quality\nplugins/diverger/agents\nplugins/diverger/server\n",
     });
     expect(indice("token-dev")).toBeLessThan(indice("Worker"));
-    // El token de lectura solo lo usa la descarga: ningún otro paso lo cita.
-    expect(TEXTO.match(/steps\.token-dev\.outputs\.token/g)).toHaveLength(1);
+    // El token de lectura solo lo usan la descarga y el paso que lo revoca (en su if y en su env).
+    expect(TEXTO.match(/steps\.token-dev\.outputs\.token/g)).toHaveLength(3);
+  });
+
+  it("los tokens de la App pedidos antes del modelo se revocan antes del modelo (W10 de EN-SEC-03, harness#1245)", () => {
+    for (const [token, revocar, usuario] of [
+      ["token-dev", "Revocar el token de lectura", indice("token-dev") + 1],
+      ["token-tarjeta", "Revocar el token del Project", indice("Tarjeta a En curso")],
+    ] as const) {
+      const p = paso(revocar);
+      expect(indice(revocar)).toBe(usuario + 1);
+      expect(indice(revocar)).toBeLessThan(indice("Worker"));
+      expect(p.if).toBe(`always() && steps.${token}.outputs.token != ''`);
+      expect(p.env).toEqual({ TOKEN: `\${{ steps.${token}.outputs.token }}` });
+      expect(p.run).toBe("bash .github/diverger/revocar-token.sh");
+      // Nunca continue-on-error: si no se revoca, el modelo no corre con el token vivo.
+      expect(p["continue-on-error"]).toBeUndefined();
+      // La acción no lo revoca otra vez al final del job: ya no existe.
+      expect(paso(token).with?.["skip-token-revoke"]).toBe(true);
+    }
+    // Los tokens que se piden después del modelo sí los revoca la acción al terminar el job.
+    expect(paso("token").with?.["skip-token-revoke"]).toBeUndefined();
+    expect(paso("token-tarjeta-pr").with?.["skip-token-revoke"]).toBeUndefined();
   });
 
   it("el checkout no guarda credenciales en .git", () => {
@@ -161,6 +182,13 @@ describe("forma del workflow del worker", () => {
       }
       if (anterior.name === "Tarjeta a En curso") {
         expect(anterior.env?.GH_TOKEN).toBe("${{ steps.token-tarjeta.outputs.token }}");
+        continue;
+      }
+      // Los pasos que revocan los dos tokens de antes del modelo reciben solo el token que revocan (harness#1245).
+      if (anterior.name === "Revocar el token de lectura" || anterior.name === "Revocar el token del Project") {
+        const token = anterior.name === "Revocar el token de lectura" ? "token-dev" : "token-tarjeta";
+        expect(anterior.env).toEqual({ TOKEN: `\${{ steps.${token}.outputs.token }}` });
+        expect(anterior.run).toBe("bash .github/diverger/revocar-token.sh");
         continue;
       }
       expect(JSON.stringify(anterior.env ?? {})).not.toMatch(/token|GH_TOKEN|GITHUB_TOKEN/i);
@@ -232,7 +260,9 @@ describe("forma del workflow del worker", () => {
     expect(revisor).not.toMatch(/dangerously|bypassPermissions|acceptEdits|Bash|Edit|Write/);
     // Del núcleo solo se usa el agente: va en un plugin sin hooks ni servidor MCP.
     const plugin = paso("Plugin del revisor de código");
-    expect(indice("Plugin del revisor de código")).toBe(indice("token-dev") + 2);
+    // Detrás de la descarga y de revocar su token (harness#1245).
+    expect(indice("Plugin del revisor de código")).toBe(indice("Revocar el token de lectura") + 1);
+    expect(indice("Revocar el token de lectura")).toBe(indice("token-dev") + 2);
     expect(plugin.run).toContain('cp .diverger-dev/plugins/diverger/agents/revisor-codigo.md "$PLUGIN_NUCLEO/agents/"');
     expect(plugin.run).not.toMatch(/hooks|mcp/);
     expect(paso("Coste del job").env?.AUDITORES).toContain("steps.revisor-3.outputs.coste");
@@ -524,8 +554,8 @@ describe("forma del workflow del worker", () => {
       expect(p["continue-on-error"]).toBe(true);
       expect(p.env?.GH_TOKEN).toBe(`\${{ steps.${token}.outputs.token }}`);
       expect(p.run).toBe(`bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" ${columna}`);
-      // Cada token del Project solo lo usa su paso.
-      expect(TEXTO.split(`steps.${token}.outputs.token`)).toHaveLength(2);
+      // Cada token del Project solo lo usa su paso; el del principio, también el paso que lo revoca (harness#1245).
+      expect(TEXTO.split(`steps.${token}.outputs.token`)).toHaveLength(token === "token-tarjeta" ? 4 : 2);
     }
     expect(indice("Tarjeta a En curso")).toBeGreaterThan(indice("token-dev") + 1);
     expect(indice("Tarjeta a En curso")).toBeLessThan(indice("Worker"));
@@ -1882,6 +1912,18 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
     expect(readFileSync(join(wt, ".git"), "utf8")).toBe(gitdir);
   });
 
+  it("cada intento borra node_modules e instala de nuevo: un intento no deja un tsc falso al siguiente (harness#1245)", () => {
+    const wt = valor("WORKTREE");
+    expect(comprobar(1).codigo).toBe(0);
+    // Lo que podría dejar el código del modelo en el intento 1: un tsc que siempre sale en verde.
+    escribir(join(wt, "node_modules", ".bin"), "tsc", "#!/bin/sh\nexit 0\n");
+    expect(comprobar(2).codigo).toBe(0);
+    expect(existsSync(join(wt, "node_modules", ".bin", "tsc"))).toBe(false);
+    const instalaciones = readFileSync(registro, "utf8").split("\n").filter((l) => /^run .*npm ci/.test(l));
+    expect(instalaciones).toHaveLength(2);
+    expect(instalaciones[1]).toMatch(/--name comprobaciones-2-\d+ .*--network bridge/);
+  });
+
   it("el contenedor no recibe ninguna variable del job, salvo el id de la tarea", () => {
     // Solo DIVERGER_TAREA, con la tarea que el job ya comprobó, para la comprobación de exportaciones (harness#1225).
     expect(comprobar(1, { ANTHROPIC_API_KEY: "sk-prueba", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc", TAREA: "TA-001" }).codigo).toBe(0);
@@ -1974,5 +2016,45 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
     expect(i).toBeGreaterThan(r.salida.indexOf("::stop-commands::"));
     expect(i).toBeLessThan(r.salida.indexOf(`::${fin}::`));
     expect(readFileSync(join(valor("WORKTREE"), ".git"), "utf8")).toBe(gitdir);
+  });
+});
+
+// W10 de EN-SEC-03 (harness#1245): revocar-token.sh con un curl falso que anota lo que pide y responde lo que se le diga.
+describe.skipIf(!HAY_BASH)("revocar un token de la App antes del modelo", () => {
+  const SCRIPT_REVOCAR = join(RAIZ, ".github", "diverger", "revocar-token.sh");
+
+  function revocar(token: string, codigoCurl: number): { codigo: number | null; salida: string; peticiones: string } {
+    const carpeta = mkdtempSync(join(tmpdir(), "revocar-"));
+    try {
+      const registro = join(carpeta, "curl.log");
+      escribir(carpeta, "bin/curl", `#!/usr/bin/env bash\necho "$*" >> "${registro}"\nexit ${codigoCurl}\n`);
+      spawnSync("chmod", ["+x", join(carpeta, "bin", "curl")]);
+      const r = spawnSync("bash", [SCRIPT_REVOCAR], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${join(carpeta, "bin")}:${process.env.PATH ?? ""}`, TOKEN: token, GITHUB_API_URL: "" },
+      });
+      return { codigo: r.status, salida: r.stdout + r.stderr, peticiones: existsSync(registro) ? readFileSync(registro, "utf8") : "" };
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  }
+
+  it("pide a GitHub que borre el token con el propio token", () => {
+    const r = revocar("ghs_prueba", 0);
+    expect(r.codigo).toBe(0);
+    expect(r.peticiones).toMatch(/-X DELETE .*Authorization: Bearer ghs_prueba .*https:\/\/api\.github\.com\/installation\/token/);
+    expect(r.peticiones).toContain("--retry 3");
+  });
+
+  it("si GitHub no lo revoca, falla: el modelo no corre con el token vivo", () => {
+    const r = revocar("ghs_prueba", 22);
+    expect(r.codigo).toBe(1);
+    expect(r.salida).toContain("::error::GitHub no ha revocado el token");
+  });
+
+  it("sin token no pide nada", () => {
+    const r = revocar("", 0);
+    expect(r.codigo).toBe(0);
+    expect(r.peticiones).toBe("");
   });
 });

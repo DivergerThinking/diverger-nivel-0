@@ -250,7 +250,8 @@ jobs:
 
       # Los plugins diverger-dev y diverger-quality (el del Auditor de seguridad), y el agente revisor-codigo del núcleo,
       # se descargan del harness, que es privado, con un token de la App que solo puede leer su contenido. El token se pide y se usa en estos dos pasos,
-      # antes del modelo, y no llega a su entorno; los plugins quedan fuera del worktree, donde el modelo no puede escribir.
+      # antes del modelo, no llega a su entorno y se revoca en el paso siguiente (W10 de EN-SEC-03, harness#1245): ningún
+      # token de la App vive mientras corre el modelo. Los plugins quedan fuera del worktree, donde el modelo no puede escribir.
       - name: Token de lectura de diverger-dev
         id: token-dev
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -260,6 +261,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Diverger-ExP-Harness
           permission-contents: read
+          skip-token-revoke: true # Lo revoca «Revocar el token de lectura», antes del modelo, no la acción al final del job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
@@ -272,6 +274,11 @@ jobs:
             plugins/diverger-quality
             plugins/diverger/agents
             plugins/diverger/server
+      - name: Revocar el token de lectura
+        if: always() && steps.token-dev.outputs.token != ''
+        env:
+          TOKEN: ${{ steps.token-dev.outputs.token }}
+        run: bash .github/diverger/revocar-token.sh
       # Del núcleo solo hace falta el agente revisor-codigo (EN-OPS-08): va en un plugin con el nombre del núcleo y sin
       # nada más, para que no se carguen sus hooks ni su servidor MCP. El worker y el Auditor también lo cargan, porque
       # diverger-dev y diverger-quality dependen del núcleo y Claude Code no las carga sin él (harness#877).
@@ -287,7 +294,7 @@ jobs:
 
       # La tarjeta de la tarea pasa a «En curso» en sus Projects (HU-EJE-10, ADR 0063 del harness), con tarjetas.py del
       # núcleo. El token de la App solo puede escribir en los Projects de la organización y leer las issues; lo usa solo
-      # el paso siguiente, cuyo env no pasa a los demás, y la acción lo revoca al terminar el job. Sin el permiso en la
+      # el paso siguiente, cuyo env no pasa a los demás, y se revoca antes del modelo (harness#1245). Sin el permiso en la
       # App, o con GitHub caído, el job sigue y lo dice en su resumen.
       - name: Token del Project, al empezar
         id: token-tarjeta
@@ -300,12 +307,18 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-issues: read
           permission-organization-projects: write
+          skip-token-revoke: true # Lo revoca «Revocar el token del Project», antes del modelo.
       - name: Tarjeta a En curso
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.token-tarjeta.outputs.token }}
           TARJETAS_PY: ${{ github.workspace }}/.diverger-dev/plugins/diverger/server/tarjetas.py
         run: bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" in-progress
+      - name: Revocar el token del Project
+        if: always() && steps.token-tarjeta.outputs.token != ''
+        env:
+          TOKEN: ${{ steps.token-tarjeta.outputs.token }}
+        run: bash .github/diverger/revocar-token.sh
 
       # Tres intentos como mucho. En cada uno, el modelo trabaja (worker-modelo.sh) y después el job
       # ejecuta las comprobaciones en otro paso, sin la clave de Anthropic (worker-comprobar.sh). Los
@@ -779,7 +792,7 @@ jobs:
               cat "$RUNNER_TEMP/diagnostico-anterior.md"
             fi
           } | head -c 12000 > "$RUNNER_TEMP/diagnostico/diagnostico.md"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: diverger-diagnostico
@@ -804,7 +817,7 @@ jobs:
             ${{ steps.revisor-2.outcome }}:${{ steps.revisor-2.outputs.coste }}
             ${{ steps.revisor-3.outcome }}:${{ steps.revisor-3.outputs.coste }}
         run: bash .github/diverger/worker-coste.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: diverger-coste

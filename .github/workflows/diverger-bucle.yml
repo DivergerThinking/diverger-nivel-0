@@ -115,10 +115,8 @@ jobs:
       - name: Comprobación previa del secreto y las variables
         env:
           CLAVE_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
           GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
-          GCP_ARTIFACT_REPO: ${{ vars.GCP_ARTIFACT_REPO }}
           GCP_TELEMETRY_SA: ${{ vars.GCP_TELEMETRY_SA }}
           DIVERGER_HARNESS_APP_CLIENT_ID: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
         run: bash .github/diverger/bucle-previa.sh secreto-y-variables
@@ -214,7 +212,7 @@ jobs:
           exit "$codigo"
       # Solo si se recuperó el estado: si no, un run.json nuevo taparía el bueno (harness#498). overwrite, porque un
       # «Re-run» sube otra vez con el mismo nombre en la misma ejecución.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.estado.outcome == 'success'
         with:
           name: diverger-bucle-${{ inputs.initiative }}
@@ -368,11 +366,10 @@ jobs:
 
   # Validación de las pantallas al terminar (HU-CAL-08, ADR 0093 del harness). Cuando el bucle para con «done», este job
   # espera a que staging sirva el último commit de la rama base, sin modelo y con el GITHUB_TOKEN del job, que solo lee
-  # despliegues. Después, diverger-recorrido.yml escribe el recorrido de navegador, recorre staging, diagnostica lo que
+  # despliegues. Después, diverger-recorrido.yml genera sin modelo el recorrido de navegador, recorre staging, diagnostica lo que
   # falla y decide. Si decide corregir, abre la PR de las tareas de corrección desde plan/<iniciativa>-<id de esta
   # ejecución>; al integrarse, diverger-plan.yml relanza el bucle, que retoma la ejecución con ellas y, al volver a
-  # terminar, vuelve a validar. Si decide recorrer otra vez, el intento siguiente reescribe las comprobaciones del
-  # recorrido que estaban mal y recorre el mismo despliegue. Si decide terminar, el resumen del job lleva el informe.
+  # terminar, vuelve a validar. Si decide terminar, el resumen del job lleva el informe.
   # Sin las variables de las cuentas de validación, o sin despliegue en staging, no hay nada que recorrer.
   staging:
     needs: bucle
@@ -382,9 +379,13 @@ jobs:
     permissions:
       contents: read
       deployments: read
+      # Para leer el CI del último commit y relanzar una vez sus jobs fallidos, por si es un test inestable
+      # (gh run rerun --failed, harness#1359). El job no ejecuta ningún modelo ni código de la aplicación.
+      actions: write
     outputs:
       url: ${{ steps.staging.outputs.url }}
       sha: ${{ steps.staging.outputs.sha }}
+      ci: ${{ steps.staging.outputs.ci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -395,13 +396,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CUENTA_VALIDACION: ${{ vars.GCP_VALIDATION_SA }}
           CUENTA_EMPLEADO: ${{ vars.GCP_VALIDATION_EMPLEADO_SA }}
+          CI_FALLO: ${{ runner.temp }}/ci/fallo-ci.json
         run: bash .github/diverger/recorrido.sh staging
+      # El CI sigue fallando tras relanzarlo: los jobs y su log, para la tarea de reparación (harness#1359).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.staging.outputs.ci == 'fallido'
+        with:
+          name: diverger-ci-${{ inputs.initiative }}
+          path: ${{ runner.temp }}/ci/fallo-ci.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
 
-  # Hasta tres intentos: el primero escribe el recorrido; los otros dos, solo si el anterior decide recorrer otra vez,
-  # reescriben las comprobaciones que estaban mal. El último ya no puede reescribir (MAX_REESCRITURAS del núcleo).
+  # Un solo intento: el recorrido sale sin modelo del contrato de pantallas y no se reescribe (harness#1342). Antes había
+  # hasta tres, uno por reescritura. Si el CI de la rama base sigue fallando tras relanzarlo, no hay nada que recorrer:
+  # con ci: fallido solo decide la tarea de reparación (harness#1359).
   recorrido-1:
     needs: staging
-    if: always() && needs.staging.outputs.url != ''
+    if: always() && (needs.staging.outputs.url != '' || needs.staging.outputs.ci == 'fallido')
     permissions:
       contents: read
       actions: read
@@ -412,34 +424,5 @@ jobs:
       intento: "1"
       url: ${{ needs.staging.outputs.url }}
       sha: ${{ needs.staging.outputs.sha }}
-    secrets: inherit
-
-  recorrido-2:
-    needs: [staging, recorrido-1]
-    if: always() && needs.recorrido-1.outputs.siguiente == 'recorrer-otra-vez'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
-    uses: ./.github/workflows/diverger-recorrido.yml
-    with:
-      initiative: ${{ inputs.initiative }}
-      intento: "2"
-      url: ${{ needs.staging.outputs.url }}
-      sha: ${{ needs.staging.outputs.sha }}
-    secrets: inherit
-
-  recorrido-3:
-    needs: [staging, recorrido-2]
-    if: always() && needs.recorrido-2.outputs.siguiente == 'recorrer-otra-vez'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write # Solo para el job recorrer de diverger-recorrido.yml, el que no ejecuta ningún modelo.
-    uses: ./.github/workflows/diverger-recorrido.yml
-    with:
-      initiative: ${{ inputs.initiative }}
-      intento: "3"
-      url: ${{ needs.staging.outputs.url }}
-      sha: ${{ needs.staging.outputs.sha }}
+      ci: ${{ needs.staging.outputs.ci }}
     secrets: inherit

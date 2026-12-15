@@ -10,10 +10,10 @@
 # Necesita GITHUB_REPOSITORY y GITHUB_STEP_SUMMARY. El valor del secreto nunca se imprime.
 set -euo pipefail
 
-# Las que usan los workflows de la aplicación y las que imprime infra/entornos/gcp.sh del harness para sus repositorios,
-# y el Client ID de la App, con el que se piden sus tokens (harness#1142).
-VARIABLES=(GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_ARTIFACT_REPO GCP_TELEMETRY_SA
-  DIVERGER_HARNESS_APP_CLIENT_ID)
+# Las que usan los workflows de la aplicación, y el Client ID de la App, con el que se piden sus tokens (harness#1142).
+# GCP_REGION y GCP_ARTIFACT_REPO no se piden: la región y el repositorio de imágenes salen de la salida de OpenTofu en
+# ci.yml, y ningún workflow las usa (harness#1110).
+VARIABLES=(GCP_PROJECT_ID GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_TELEMETRY_SA DIVERGER_HARNESS_APP_CLIENT_ID)
 
 resumen() { printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; }
 error() { echo "::error::$1"; resumen "- [!] $1. Para arreglarlo: \`$2\`"; }

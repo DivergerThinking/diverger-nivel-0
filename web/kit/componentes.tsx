@@ -61,7 +61,10 @@ export interface MenuProps {
   alElegir: (id: string) => void;
 }
 
-/** El menú de navegación entre pantallas. */
+/**
+ * El menú de navegación entre pantallas. Cada opción lleva data-ir-a con su id: con el de la pantalla, es la marca por
+ * la que el recorrido de staging la abre (contrato de pantallas, ADR 0093 del harness).
+ */
 export function Menu({ etiqueta, opciones, actual, alElegir }: MenuProps) {
   return (
     <nav aria-label={etiqueta} className="kit-menu">
@@ -70,6 +73,7 @@ export function Menu({ etiqueta, opciones, actual, alElegir }: MenuProps) {
           <li key={o.id}>
             <Button
               className="kit-boton"
+              data-ir-a={o.id}
               aria-current={o.id === actual ? "page" : undefined}
               onPress={() => {
                 alElegir(o.id);
@@ -92,11 +96,13 @@ export interface BotonProps {
   enviar?: boolean;
   desactivado?: boolean;
   alPulsar?: () => void;
+  /** El operationId del contrato que lanza el botón, por ejemplo «prestamos.entregarEquipo»: pone data-operacion. */
+  operacion?: string;
 }
 
-export function Boton({ children, variante = "secundario", enviar = false, desactivado = false, alPulsar }: BotonProps) {
+export function Boton({ children, variante = "secundario", enviar = false, desactivado = false, alPulsar, operacion }: BotonProps) {
   return (
-    <Button type={enviar ? "submit" : "button"} className={`kit-boton kit-boton-${variante}`} isDisabled={desactivado} onPress={alPulsar}>
+    <Button type={enviar ? "submit" : "button"} className={`kit-boton kit-boton-${variante}`} isDisabled={desactivado} onPress={alPulsar} data-operacion={operacion}>
       {children}
     </Button>
   );
@@ -112,6 +118,7 @@ export interface CampoProps {
   error?: string;
   descripcion?: string;
   obligatorio?: boolean;
+  /** El nombre del campo en el contrato, por ejemplo «fechaDevolucion»: pone name. */
   nombre?: string;
 }
 
@@ -150,13 +157,16 @@ export interface SelectorProps {
   obligatorio?: boolean;
   /** El texto mientras no hay nada elegido. */
   textoVacio?: string;
+  /** El nombre del campo en el contrato, por ejemplo «id» del parámetro de la ruta: pone name. */
+  nombre?: string;
 }
 
 /** Un desplegable para elegir una opción de una lista. */
-export function Selector({ etiqueta, opciones, valor, alCambiar, error, obligatorio = false, textoVacio = "Elige una opción" }: SelectorProps) {
+export function Selector({ etiqueta, opciones, valor, alCambiar, error, obligatorio = false, textoVacio = "Elige una opción", nombre }: SelectorProps) {
   return (
     <Select
       className="kit-campo kit-selector"
+      name={nombre}
       value={valor}
       onChange={(clave) => {
         if (clave !== null) alCambiar(String(clave));
@@ -190,13 +200,16 @@ export interface FormularioProps {
   /** El nombre del formulario para los lectores de pantalla. */
   etiqueta?: string;
   children: ReactNode;
+  /** El operationId del contrato que lanza el formulario, por ejemplo «prestamos.pedirEquipo»: pone data-operacion. */
+  operacion?: string;
 }
 
-export function Formulario({ alEnviar, etiqueta, children }: FormularioProps) {
+export function Formulario({ alEnviar, etiqueta, children, operacion }: FormularioProps) {
   return (
     <Form
       className="kit-formulario"
       aria-label={etiqueta}
+      data-operacion={operacion}
       validationBehavior="aria"
       onSubmit={(evento) => {
         evento.preventDefault();
@@ -225,13 +238,15 @@ export interface TablaProps {
   filas: Fila[];
   /** Lo que se enseña cuando no hay filas. */
   vacia?: string;
+  /** El operationId del contrato cuyo resultado enseña, por ejemplo «prestamos.listarEquipos»: pone data-operacion. */
+  operacion?: string;
 }
 
-/** Una tabla de datos. Sin filas, enseña el mensaje de «vacia». */
-export function Tabla({ etiqueta, columnas, filas, vacia = "No hay nada que enseñar." }: TablaProps) {
-  if (filas.length === 0) return <ListaVacia mensaje={vacia} />;
+/** Una tabla de datos. Sin filas, enseña el mensaje de «vacia», con la misma marca de su operación. */
+export function Tabla({ etiqueta, columnas, filas, vacia = "No hay nada que enseñar.", operacion }: TablaProps) {
+  if (filas.length === 0) return <p className="kit-vacia" data-operacion={operacion}>{vacia}</p>;
   return (
-    <Table aria-label={etiqueta} className="kit-tabla">
+    <Table aria-label={etiqueta} className="kit-tabla" data-operacion={operacion}>
       <TableHeader columns={columnas}>
         {(c) => (
           <Column id={c.id} isRowHeader={c.id === columnas[0]?.id}>

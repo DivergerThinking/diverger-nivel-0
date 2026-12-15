@@ -20,10 +20,9 @@ const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
 const REPO = "DivergerThinking/diverger-nivel-0";
 const SECRETO = "sk-ant-valor-que-no-se-imprime";
 const VARIABLES = {
-  GCP_PROJECT_ID: "diverger-exp-harness", GCP_REGION: "europe-west1",
+  GCP_PROJECT_ID: "diverger-exp-harness",
   GCP_WIF_PROVIDER: "projects/1/locations/global/workloadIdentityPools/github/providers/github-actions",
   GCP_DEPLOY_SA: "diverger-deploy@diverger-exp-harness.iam.gserviceaccount.com",
-  GCP_ARTIFACT_REPO: "europe-west1-docker.pkg.dev/diverger-exp-harness/diverger",
   GCP_TELEMETRY_SA: "diverger-telemetria@diverger-exp-harness.iam.gserviceaccount.com",
   DIVERGER_HARNESS_APP_CLIENT_ID: "Iv23liClientIdDeLaApp",
 };
@@ -44,8 +43,7 @@ describe("forma de la comprobación previa en el bucle", () => {
     const primero = PASOS[indice("Comprobación previa del secreto y las variables")];
     expect(primero?.env).toEqual({
       CLAVE_ANTHROPIC: "${{ secrets.ANTHROPIC_API_KEY }}",
-      GCP_REGION: "${{ vars.GCP_REGION }}", GCP_WIF_PROVIDER: "${{ vars.GCP_WIF_PROVIDER }}",
-      GCP_DEPLOY_SA: "${{ vars.GCP_DEPLOY_SA }}", GCP_ARTIFACT_REPO: "${{ vars.GCP_ARTIFACT_REPO }}",
+      GCP_WIF_PROVIDER: "${{ vars.GCP_WIF_PROVIDER }}", GCP_DEPLOY_SA: "${{ vars.GCP_DEPLOY_SA }}",
       GCP_TELEMETRY_SA: "${{ vars.GCP_TELEMETRY_SA }}",
       DIVERGER_HARNESS_APP_CLIENT_ID: "${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}",
     });
@@ -101,12 +99,12 @@ describe.skipIf(!HAY_BASH)("script de la comprobación previa", () => {
     return { codigo: r.status, salida: r.stdout + r.stderr, resumen: readFileSync(resumen, "utf8") };
   }
 
-  it("con el secreto y las siete variables pasa y lo anota en el resumen", () => {
+  it("con el secreto y las cinco variables pasa y lo anota en el resumen", () => {
     const r = ejecutar(["secreto-y-variables"]);
     expect(r.codigo).toBe(0);
     expect(r.resumen).toContain("## Comprobación previa");
     expect(r.resumen).toContain("- [OK] El secreto ANTHROPIC_API_KEY no está vacío");
-    expect(r.resumen).toContain("- [OK] Están las variables GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_ARTIFACT_REPO GCP_TELEMETRY_SA DIVERGER_HARNESS_APP_CLIENT_ID");
+    expect(r.resumen).toContain("- [OK] Están las variables GCP_PROJECT_ID GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_TELEMETRY_SA DIVERGER_HARNESS_APP_CLIENT_ID");
     const gcp = ejecutar(["gcp", "success"]);
     expect(gcp.codigo).toBe(0);
     expect(gcp.resumen).toContain(`- [OK] La federación de identidades de GCP deja entrar a ${REPO} con la cuenta de telemetría`);
@@ -121,11 +119,20 @@ describe.skipIf(!HAY_BASH)("script de la comprobación previa", () => {
     expect(r.resumen).toContain("La ejecución se para sin lanzar ningún worker.");
   });
 
-  it("sin GCP_REGION se para con el mensaje y la orden que lo arregla", () => {
-    const r = ejecutar(["secreto-y-variables"], { GCP_REGION: undefined });
+  it("sin GCP_REGION ni GCP_ARTIFACT_REPO pasa: ningún workflow las usa (harness#1110)", () => {
+    // La región y el repositorio de imágenes salen de la salida de OpenTofu en ci.yml; exigirlas obligaba a dar de alta
+    // dos variables inútiles en cada repositorio.
+    const r = ejecutar(["secreto-y-variables"], { GCP_REGION: undefined, GCP_ARTIFACT_REPO: undefined });
+    expect(r.codigo).toBe(0);
+    expect(r.salida).not.toContain("GCP_REGION");
+    expect(r.salida).not.toContain("GCP_ARTIFACT_REPO");
+  });
+
+  it("sin GCP_WIF_PROVIDER se para con el mensaje y la orden que lo arregla", () => {
+    const r = ejecutar(["secreto-y-variables"], { GCP_WIF_PROVIDER: undefined });
     expect(r.codigo).toBe(1);
-    expect(r.salida).toContain("::error::Falta la variable GCP_REGION");
-    expect(r.resumen).toContain(`\`gh variable set GCP_REGION --repo ${REPO}\``);
+    expect(r.salida).toContain("::error::Falta la variable GCP_WIF_PROVIDER");
+    expect(r.resumen).toContain(`\`gh variable set GCP_WIF_PROVIDER --repo ${REPO}\``);
     expect(r.resumen).not.toContain("[OK] Están las variables");
   });
 

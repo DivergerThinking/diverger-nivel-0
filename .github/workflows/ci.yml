@@ -31,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -61,6 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Comprobaciones en el contenedor del worker
         run: |
           imagen=$(sed -n 's/^ *IMAGEN_COMPROBACIONES: *//p' .github/workflows/diverger-worker.yml)
@@ -198,6 +202,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -227,6 +233,8 @@ jobs:
         working-directory: infra
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # El binario y no setup-opentofu, con su suma comprobada, como Trivy y gitleaks.
       - name: Instalar OpenTofu
         working-directory: ${{ runner.temp }}
@@ -291,6 +299,8 @@ jobs:
     needs: calidad
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Construir la imagen
         run: docker build -t aplicacion:ci .
       # El binario y no trivy-action, con su suma comprobada, como gitleaks en secretos.yml.
@@ -339,6 +349,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Proyecto, región, aplicación y almacén salen de infra/staging.tfvars: el mismo sitio que usa la infraestructura.
       - name: Datos de staging
         id: datos

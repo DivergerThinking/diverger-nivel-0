@@ -1,16 +1,17 @@
 name: diverger-recorrido
 
-# Un intento de la validación de las pantallas al terminar el bucle (HU-CAL-08, ADR 0093 del harness). Lo llama
-# diverger-bucle.yml cuando el bucle para con «done» y staging ya sirve el último commit de la rama base: hasta tres
-# veces, porque «recorrer otra vez» repite el recorrido sin desplegar nada después de reescribir sus comprobaciones.
+# La validación de las pantallas al terminar el bucle (HU-CAL-08, ADR 0093 del harness). Lo llama diverger-bucle.yml
+# cuando el bucle para con «done» y staging ya sirve el último commit de la rama base. El recorrido sale sin modelo del
+# contrato de pantallas, así que no se reescribe ni se repite (harness#1342).
 # Los pasos están en .github/diverger/recorrido.sh:
 #
-#   escribir     El agente escritor-recorrido de diverger-quality escribe el recorrido desde el plan de pruebas manuales
-#                (intento 1) o reescribe las comprobaciones que pidió la decisión anterior. Solo ve spec/ y el plan.
+#   escribir     generar-recorrido.mjs de diverger-quality genera el recorrido sin modelo desde el plan de pruebas
+#                manuales y el contrato de pantallas (las marcas data-pantalla, data-ir-a y data-operacion).
 #   recorrer     recorrer.mjs entra en staging con Chromium y una cuenta de cada rol, sin ningún modelo.
 #   diagnosticar El agente diagnosticador-recorrido clasifica cada comprobación que falla, con su evidencia.
 #   decidir      correcciones.py del núcleo, sin modelo: corregir (abre la PR de las tareas de corrección, y al
-#                integrarse diverger-plan.yml relanza el bucle, que retoma la ejecución), recorrer otra vez o terminar.
+#                integrarse diverger-plan.yml relanza el bucle, que retoma la ejecución) o terminar. Con ci: fallido,
+#                es el único job que corre y pide la tarea de reparación del CI de la rama base (harness#1359).
 #
 # Es un workflow aparte porque las cuentas de validación (diverger-validacion y diverger-validacion-empleado) miran en
 # GCP el fichero del workflow que define el job, el job_workflow_ref (ADR 0007 y 0020 del harness): solo aceptan los
@@ -26,7 +27,7 @@ on:
         required: true
         type: string
       intento:
-        description: 1 escribe el recorrido; 2 y 3 reescriben lo que pidió la decisión anterior y vuelven a recorrer
+        description: Siempre 1; se queda por compatibilidad, porque el recorrido ya no se reescribe
         required: true
         type: string
       url:
@@ -37,9 +38,16 @@ on:
         description: Commit que sirve staging
         required: true
         type: string
+      ci:
+        description: >-
+          «fallido» si el CI de la rama base sigue fallando tras relanzarlo (harness#1359): no hay nada desplegado que
+          recorrer, y solo el job decidir corre, para pedir la tarea de reparación desde el artefacto diverger-ci
+        required: false
+        type: string
+        default: ""
     outputs:
       siguiente:
-        description: corregir, recorrer-otra-vez o terminar
+        description: corregir o terminar
         value: ${{ jobs.decidir.outputs.siguiente }}
 
 permissions:
@@ -47,8 +55,9 @@ permissions:
 
 jobs:
   escribir:
+    if: inputs.ci == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     # La clave de la App, para descargar diverger-quality y el núcleo del harness, es un secreto del environment
     # diverger-app, que solo admite main (G2, harness#660, ADR 0037 del harness).
     environment:
@@ -75,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # El commit que sirve staging: de él salen spec/ y el plan. El agente nunca ve src/ ni web/.
+      # El commit que sirve staging: de él salen spec/ y el plan.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
@@ -90,7 +99,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Diverger-ExP-Harness
           permission-contents: read
-      # diverger-quality depende del núcleo: sin él, Claude Code no carga el plugin y el agente no existe.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
@@ -101,38 +109,15 @@ jobs:
           sparse-checkout: |
             plugins/diverger
             plugins/diverger-quality
-      # Del intento anterior: el recorrido, su plan y la decisión con las comprobaciones que hay que reescribir.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.intento != '1'
-        with:
-          name: diverger-recorrido-${{ inputs.initiative }}
-          path: ${{ env.TRABAJO }}/suite
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.intento != '1'
-        with:
-          name: diverger-decision-${{ inputs.initiative }}
-          path: ${{ env.TRABAJO }}
       - name: Plan de pruebas
-        if: inputs.intento == '1'
         run: bash .github/diverger/recorrido.sh plan
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - name: Instalar Claude Code
-        id: claude
-        run: |
-          npm install -g @anthropic-ai/claude-code@2.1.296
-          echo "bin=$(npm prefix -g)/bin" >> "$GITHUB_OUTPUT"
-      # El único paso con la clave de Anthropic: sin token de GitHub ni de GCP, con el PATH fijo (recorrido.sh).
-      - name: Escribir el recorrido
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
-          CLAUDE_BIN: ${{ steps.claude.outputs.bin }}
-          BASH_ENV: ""
-          ENV: ""
+      # Sin ningún modelo ni clave: el recorrido sale del plan y del contrato de pantallas (harness#1342).
+      - name: Generar el recorrido
         run: bash .github/diverger/recorrido.sh escribir
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: diverger-recorrido-${{ inputs.initiative }}
@@ -248,7 +233,7 @@ jobs:
           DIVERGER_ID_TOKEN_IT: ${{ steps.auth-it.outputs.id_token }}
           DIVERGER_ID_TOKEN_EMPLEADO: ${{ steps.auth-empleado.outputs.id_token }}
         run: bash .github/diverger/recorrido.sh recorrer
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: diverger-resultado-${{ inputs.initiative }}-${{ inputs.intento }}
@@ -337,7 +322,7 @@ jobs:
           BASH_ENV: ""
           ENV: ""
         run: bash .github/diverger/recorrido.sh diagnosticar
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: diverger-diagnostico-${{ inputs.initiative }}-${{ inputs.intento }}
@@ -349,7 +334,7 @@ jobs:
   # ejecución, que es el que recupera el siguiente lanzamiento del bucle (bucle-estado.sh).
   decidir:
     needs: [escribir, diagnosticar]
-    if: always() && needs.escribir.result == 'success'
+    if: always() && (needs.escribir.result == 'success' || inputs.ci == 'fallido')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -363,6 +348,7 @@ jobs:
     env:
       INICIATIVA: ${{ inputs.initiative }}
       INTENTO: ${{ inputs.intento }}
+      CI_FALLIDO: ${{ inputs.ci }}
       BASE: ${{ github.ref_name }}
       NUCLEO_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
       NUCLEO: ${{ github.workspace }}/.diverger-nucleo
@@ -374,6 +360,7 @@ jobs:
           [[ "$INICIATIVA" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fallar "La iniciativa «$INICIATIVA» no es válida"
           [[ "$INTENTO" =~ ^[1-3]$ ]] || fallar "El intento «$INTENTO» no es 1, 2 ni 3"
           [[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "La rama base no es válida"
+          [[ "$CI_FALLIDO" =~ ^(fallido)?$ ]] || fallar "La entrada ci «$CI_FALLIDO» no es «fallido» ni vacía"
           [[ "$NUCLEO_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
           echo "TRABAJO=$RUNNER_TEMP/recorrido" >> "$GITHUB_ENV"
           echo "BUCLE=$RUNNER_TEMP/bucle" >> "$GITHUB_ENV"
@@ -408,19 +395,27 @@ jobs:
           name: diverger-bucle-${{ inputs.initiative }}
           path: ${{ env.BUCLE }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.ci == ''
         with:
           name: diverger-recorrido-${{ inputs.initiative }}
           path: ${{ env.TRABAJO }}/suite
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.ci == ''
         continue-on-error: true
         with:
           name: diverger-diagnostico-${{ inputs.initiative }}-${{ inputs.intento }}
           path: ${{ env.TRABAJO }}/diagnostico
+      # El CI de la rama base sigue fallando tras relanzarlo: sus jobs y su log, del job staging del bucle (harness#1359).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.ci == 'fallido'
+        with:
+          name: diverger-ci-${{ inputs.initiative }}
+          path: ${{ env.TRABAJO }}/ci
       - name: Decidir
         id: decidir
         run: bash .github/diverger/recorrido.sh decidir
       # El gasto y la ronda, para el siguiente lanzamiento del bucle. overwrite: el job bucle ya lo subió.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.decidir.outcome == 'success'
         with:
           name: diverger-bucle-${{ inputs.initiative }}
@@ -428,7 +423,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 90
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.decidir.outcome == 'success'
         with:
           name: diverger-decision-${{ inputs.initiative }}
