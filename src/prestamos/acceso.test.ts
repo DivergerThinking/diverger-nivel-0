@@ -57,6 +57,21 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
 
+  it("sin sesión no puede prestar un equipo, recibe «Inicia sesión con Google.» y el equipo sigue libre", async () => {
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, payload: { persona: "Ana Pérez", devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect((await pedir("/api/equipos", "token-it")).json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("sin sesión y con la ruta escrita «/%61pi/…» no ve los equipos ni puede prestarlos, y el equipo sigue libre", async () => {
+    const lista = await pedir("/%61pi/equipos");
+    expect([lista.statusCode, lista.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    const prestamo = await app.inject({ method: "POST", url: `/%61pi/equipos/${id}/prestamo`, payload: { persona: "Luis Gil", devolucion: "2099-11-20" } });
+    expect([prestamo.statusCode, prestamo.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect((await pedir("/api/equipos", "token-it")).json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
   it("con el correo sin verificar recibe «Inicia sesión con Google.» y ningún equipo", async () => {
     const respuesta = await pedir("/api/equipos", "token-sin-verificar");
     expect(respuesta.statusCode).toBe(401);
