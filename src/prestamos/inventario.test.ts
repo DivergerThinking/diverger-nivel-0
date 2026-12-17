@@ -1,4 +1,5 @@
-// HU-ACC-03: el inventario de IT apunta préstamos por la API con el token de su cuenta de servicio. Pasa por el servidor
+// HU-ACC-03 y HU-ACC-04: el inventario de IT apunta préstamos y consulta los equipos por la API con el token de su cuenta
+// de servicio. Pasa por el servidor
 // entero, con la verificación de lib/auth.ts, y solo se simula Google: un token vale para el cliente OAuth al que se emitió.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -6,13 +7,14 @@ import { crearServidor } from "../../app/server.js";
 import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearEquipo } from "../equipos/index.js";
-import { listarEquipos, rutas } from "./index.js";
+import { listarEquipos, prestarEquipo, rutas } from "./index.js";
 
 const { TOKENS } = vi.hoisted(() => {
   const TOKENS: Partial<Record<string, { aud: string; email: string; email_verified: boolean }>> = {
     "token-inventario": { aud: "cliente-de-la-aplicacion", email: "inventario@proyecto.iam.gserviceaccount.com", email_verified: true },
     // Cualquier cuenta de servicio puede pedir a Google un token con la audiencia de la aplicación.
     "token-ajeno": { aud: "cliente-de-la-aplicacion", email: "atacante@otro-proyecto.iam.gserviceaccount.com", email_verified: true },
+    "token-sin-verificar": { aud: "cliente-de-la-aplicacion", email: "inventario@example.com", email_verified: false },
   };
   return { TOKENS };
 });
@@ -114,5 +116,53 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
     const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
     expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
     expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+});
+
+describe("GET /api/equipos desde el inventario de IT (HU-ACC-04)", () => {
+  let app: FastifyInstance;
+  let proyector: string;
+  let portatil: string;
+
+  beforeEach(async () => {
+    vi.stubEnv("CUENTAS_INVENTARIO", "inventario@proyecto.iam.gserviceaccount.com");
+    const almacen = almacenEnMemoria();
+    ({ id: proyector } = await crearEquipo(almacen, "Proyector sala 2"));
+    ({ id: portatil } = await crearEquipo(almacen, "Portátil 07"));
+    await prestarEquipo(almacen, portatil, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  const consultar = (token: string | null) =>
+    app.inject({ method: "GET", url: "/api/equipos", headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+  it("con «Proyector sala 2» libre y «Portátil 07» prestado a «Ana Pérez» hasta el 2099-11-20 recibe un 200 con los dos equipos", async () => {
+    const respuesta = await consultar("token-inventario");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual(
+      expect.arrayContaining([
+        { id: proyector, nombre: "Proyector sala 2", prestado: false },
+        { id: portatil, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+      ]),
+    );
+    expect(respuesta.json()).toHaveLength(2);
+  });
+
+  it("sin token recibe un 401 con «Inicia sesión con Google.» y ningún equipo", async () => {
+    const respuesta = await consultar(null);
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(respuesta.body).not.toContain("Portátil 07");
+  });
+
+  it("con el correo «inventario@example.com» sin verificar recibe un 401 con «Inicia sesión con Google.» y ningún equipo", async () => {
+    const respuesta = await consultar("token-sin-verificar");
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(respuesta.body).not.toContain("Portátil 07");
   });
 });
