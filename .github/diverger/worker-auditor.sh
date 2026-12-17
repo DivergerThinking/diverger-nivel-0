@@ -80,7 +80,15 @@ restante=$(awk -v tope="$tope" -v gastado="$gastado" 'BEGIN { r = int((tope - ga
 awk -v restante="$restante" 'BEGIN { exit !(restante >= 0.3) }' \
   || fallar "No queda presupuesto para el Auditor de seguridad ($gastado USD de $tope USD): la tarea no se integra sin su revisión"
 
-instrucciones="Revisa la seguridad del cambio de la tarea $TAREA de la iniciativa $INICIATIVA. El diff contra la rama base está en $entrada/cambios.diff; los ficheros completos, en el directorio de trabajo; la constitución, en spec/constitucion.md; la tarea, en .diverger/$INICIATIVA/tasks/$TAREA.json. Responde solo con tu JSON."
+# Los criterios de la historia, para que bloquee un arreglo que cierra un fallo e incumple uno de ellos (harness#1433).
+# La historia es un dato del plan: se valida antes de usarla en una ruta. Sin ellos, la revisión de seguridad sigue.
+criterios=""
+historia=$(jq -r '.story // empty' "${FICHERO_TAREA:-/dev/null}" 2>/dev/null) || historia=""
+if [[ "$historia" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] && [ -f "tests/aceptacion/$historia.feature" ]; then
+  criterios="; los criterios de aceptación de su historia, en tests/aceptacion/$historia.feature"
+fi
+
+instrucciones="Revisa la seguridad del cambio de la tarea $TAREA de la iniciativa $INICIATIVA. El diff contra la rama base está en $entrada/cambios.diff; los ficheros completos, en el directorio de trabajo; la constitución, en spec/constitucion.md; la tarea, en .diverger/$INICIATIVA/tasks/$TAREA.json$criterios. Responde solo con tu JSON."
 
 lanzado=true
 "$CLAUDE_BIN/claude" -p "$instrucciones" \
