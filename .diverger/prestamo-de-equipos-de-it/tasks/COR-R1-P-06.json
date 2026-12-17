@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "COR-R1-P-06",
   "title": "Corrección de P-06 (ronda 1): Ver la lista de equipos",
-  "status": "pending",
+  "status": "done",
   "story": "HU-EQU-02",
   "context": "prestamos",
   "modules": [

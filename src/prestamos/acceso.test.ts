@@ -14,6 +14,8 @@ const { TOKENS } = vi.hoisted(() => {
     "token-sin-verificar": { aud: "cliente-de-la-aplicacion", email: "it@example.com", email_verified: false },
     "token-validacion": { aud: "cliente-de-la-aplicacion", email: "diverger-validacion@proyecto-app.iam.gserviceaccount.com", email_verified: true },
     "token-ajeno": { aud: "cliente-de-la-aplicacion", email: "atacante@otro-proyecto.iam.gserviceaccount.com", email_verified: true },
+    // La cuenta de validación del recorrido de staging, del proyecto donde corre staging (infra/staging.tfvars).
+    "token-validacion-staging": { aud: "cliente-de-la-aplicacion", email: "diverger-validacion@diverger-exp-harness.iam.gserviceaccount.com", email_verified: true },
   };
   return { TOKENS };
 });
@@ -93,6 +95,51 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
     const respuesta = await pedir("/api/equipos", "token-sin-verificar");
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("ver la lista de equipos en staging (HU-EQU-02, P-06)", () => {
+  let app: FastifyInstance;
+  let portatil: string;
+  let proyector: string;
+
+  beforeEach(async () => {
+    // Como en Cloud Run: sin CUENTAS_INVENTARIO ni GOOGLE_CLOUD_PROJECT, el proyecto sale del servidor de metadatos.
+    vi.stubEnv("CUENTAS_INVENTARIO", "");
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
+    vi.stubGlobal("fetch", vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response("diverger-exp-harness"))));
+    const almacen = almacenEnMemoria();
+    ({ id: portatil } = await crearEquipo(almacen, "Portátil 07"));
+    ({ id: proyector } = await crearEquipo(almacen, "Proyector sala 2"));
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("con «Portátil 07» y «Proyector sala 2» libres, la persona de IT y la cuenta de validación ven los dos como libres", async () => {
+    for (const token of ["token-it", "token-validacion-staging"]) {
+      const respuesta = await app.inject({ method: "GET", url: "/api/equipos", headers: { authorization: `Bearer ${token}` } });
+      expect(respuesta.statusCode).toBe(200);
+      expect(respuesta.json()).toEqual(
+        expect.arrayContaining([
+          { id: portatil, nombre: "Portátil 07", prestado: false },
+          { id: proyector, nombre: "Proyector sala 2", prestado: false },
+        ]),
+      );
+      expect(respuesta.json()).toHaveLength(2);
+    }
+  });
+
+  it("la cuenta de servicio de otro proyecto recibe «Inicia sesión con Google.» y ni «Portátil 07» ni «Proyector sala 2»", async () => {
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos", headers: { authorization: "Bearer token-ajeno" } });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(respuesta.body).not.toContain("Portátil 07");
+    expect(respuesta.body).not.toContain("Proyector sala 2");
   });
 });
 
