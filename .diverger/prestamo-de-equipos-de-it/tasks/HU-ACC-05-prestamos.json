@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-ACC-05-prestamos",
   "title": "Préstamos: apuntar devoluciones desde el inventario (HU-ACC-05)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-ACC-05",
   "context": "prestamos",
   "modules": ["src/prestamos"],
