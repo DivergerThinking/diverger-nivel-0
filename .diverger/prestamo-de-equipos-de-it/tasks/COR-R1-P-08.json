@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "COR-R1-P-08",
   "title": "Corrección de P-08 (ronda 1): Apuntar un préstamo",
-  "status": "pending",
+  "status": "done",
   "story": "HU-PRE-01",
   "context": "prestamos",
   "modules": [
