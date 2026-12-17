@@ -46,11 +46,26 @@ describe("pantalla Equipos", () => {
     expect(within(proyector).getByText("Libre")).toBeTruthy();
   });
 
-  it("sin equipos enseña «Todavía no hay equipos» con la marca de su operación", async () => {
+  it("con «Portátil 07» y «Proyector sala 2» libres enseña los dos como libres (HU-EQU-02)", async () => {
+    simularApi(respuesta([
+      { id: PORTATIL, nombre: "Portátil 07", prestado: false },
+      { id: PROYECTOR, nombre: "Proyector sala 2", prestado: false },
+    ]));
+    render(<Equipos sesion={SESION} />);
+    for (const nombre of ["Portátil 07", "Proyector sala 2"]) {
+      const fila = (await screen.findByText(nombre)).closest('[role="row"]') as HTMLElement;
+      expect(within(fila).getByText("Libre")).toBeTruthy();
+      expect(within(fila).queryByText("Prestado")).toBeNull();
+    }
+  });
+
+  it("sin equipos enseña «Todavía no hay equipos» con la marca de su operación y ninguna fila (HU-EQU-02)", async () => {
     simularApi(respuesta([]));
     render(<Equipos sesion={SESION} />);
     const vacia = await screen.findByText("Todavía no hay equipos");
     expect(vacia.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
+    expect(screen.queryByRole("grid")).toBeNull();
   });
 
   it("si la API rechaza la sesión, enseña «Inicia sesión con Google.» tal cual y ningún equipo", async () => {

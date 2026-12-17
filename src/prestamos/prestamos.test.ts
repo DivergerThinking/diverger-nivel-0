@@ -14,6 +14,16 @@ describe("listarEquipos", () => {
     expect(await listarEquipos(almacenEnMemoria())).toEqual([]);
   });
 
+  it("con «Portátil 07» y «Proyector sala 2» libres devuelve los dos como libres (HU-EQU-02)", async () => {
+    const almacen = almacenEnMemoria();
+    const proyector = await crearEquipo(almacen, "Proyector sala 2");
+    const portatil = await crearEquipo(almacen, "Portátil 07");
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: portatil.id, nombre: "Portátil 07", prestado: false },
+      { id: proyector.id, nombre: "Proyector sala 2", prestado: false },
+    ]);
+  });
+
   it("devuelve los libres sin persona ni fecha y los prestados con las de su préstamo, ordenados por nombre", async () => {
     const almacen = almacenEnMemoria();
     const proyector = await crearEquipo(almacen, "Proyector sala 2");
@@ -41,5 +51,13 @@ describe("GET /api/equipos", () => {
     const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
     expect(respuesta.statusCode).toBe(200);
     expect(respuesta.json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("sin equipos dados de alta responde 200 con una lista vacía (HU-EQU-02)", async () => {
+    app = Fastify();
+    await app.register(rutas, { almacen: almacenEnMemoria() });
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
   });
 });
