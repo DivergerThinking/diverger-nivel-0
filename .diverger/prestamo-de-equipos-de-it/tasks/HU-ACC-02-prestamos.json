@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-ACC-02-prestamos",
+  "title": "Préstamos: dar de alta y consultar equipos desde el inventario (HU-ACC-02)",
+  "status": "pending",
+  "story": "HU-ACC-02",
+  "context": "prestamos",
+  "modules": ["src/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-ACC-05-prestamos", "HU-EQU-01-equipos", "HU-EQU-02-prestamos"]
+}
