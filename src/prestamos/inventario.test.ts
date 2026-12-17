@@ -1,0 +1,118 @@
+// HU-ACC-03: el inventario de IT apunta préstamos por la API con el token de su cuenta de servicio. Pasa por el servidor
+// entero, con la verificación de lib/auth.ts, y solo se simula Google: un token vale para el cliente OAuth al que se emitió.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { crearServidor } from "../../app/server.js";
+import { verificadorGoogle } from "../../lib/auth.js";
+import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
+import { crearEquipo } from "../equipos/index.js";
+import { listarEquipos, rutas } from "./index.js";
+
+const { TOKENS } = vi.hoisted(() => {
+  const TOKENS: Partial<Record<string, { aud: string; email: string; email_verified: boolean }>> = {
+    "token-inventario": { aud: "cliente-de-la-aplicacion", email: "inventario@proyecto.iam.gserviceaccount.com", email_verified: true },
+    // Cualquier cuenta de servicio puede pedir a Google un token con la audiencia de la aplicación.
+    "token-ajeno": { aud: "cliente-de-la-aplicacion", email: "atacante@otro-proyecto.iam.gserviceaccount.com", email_verified: true },
+  };
+  return { TOKENS };
+});
+
+vi.mock("google-auth-library", () => ({
+  OAuth2Client: class {
+    verifyIdToken({ idToken, audience }: { idToken: string; audience: string }) {
+      const datos = TOKENS[idToken];
+      if (!datos || datos.aud !== audience) return Promise.reject(new Error("Wrong recipient, payload audience != requiredAudience"));
+      return Promise.resolve({ getPayload: () => datos });
+    }
+  },
+}));
+
+describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)", () => {
+  let app: FastifyInstance;
+  let almacen: Almacen;
+  let id: string;
+
+  async function arrancar(cuentasInventario: string) {
+    vi.stubEnv("CUENTAS_INVENTARIO", cuentasInventario);
+    almacen = almacenEnMemoria();
+    ({ id } = await crearEquipo(almacen, "Portátil 07"));
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  }
+
+  beforeEach(async () => {
+    await arrancar("inventario@proyecto.iam.gserviceaccount.com");
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  const prestar = (equipo: string, cuerpo: unknown, token: string | null = "token-inventario") =>
+    app.inject({
+      method: "POST",
+      url: `/api/equipos/${equipo}/prestamo`,
+      payload: JSON.stringify(cuerpo),
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    });
+
+  const libre = () => ({ id, nombre: "Portátil 07", prestado: false });
+
+  it("con «Portátil 07» libre recibe un 201 con id, nombre, prestado: true, la persona y la fecha de devolución", async () => {
+    const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" });
+  });
+
+  it("sin fecha de devolución recibe un 400 con «Faltan la persona o la fecha de devolución» y el equipo sigue libre", async () => {
+    const respuesta = await prestar(id, { persona: "Ana Pérez" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([400, { error: "Faltan la persona o la fecha de devolución" }]);
+    expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+
+  it("con la fecha «2026-02-30» recibe un 400 con «La fecha de devolución no es válida» y el equipo sigue libre", async () => {
+    const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2026-02-30" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([400, { error: "La fecha de devolución no es válida" }]);
+    expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+
+  it("con «Portátil 07» prestado a «Ana Pérez» recibe un 409 con «El equipo ya está prestado» al prestarlo a «Luis Gil» y sigue prestado a «Ana Pérez»", async () => {
+    await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await prestar(id, { persona: "Luis Gil", devolucion: "2099-12-01" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([409, { error: "El equipo ya está prestado" }]);
+    expect(await listarEquipos(almacen)).toEqual([{ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]);
+  });
+
+  it("con el id «no-existe» recibe un 404 con «No existe el equipo»", async () => {
+    const respuesta = await prestar("no-existe", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([404, { error: "No existe el equipo" }]);
+  });
+
+  it("sin token recibe un 401 con «Inicia sesión con Google.» y el equipo sigue libre", async () => {
+    const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" }, null);
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+
+  it("con el token de la cuenta de servicio de otro proyecto, emitido para la aplicación, no ve, ni presta ni devuelve equipos", async () => {
+    const prestamo = await prestar(id, { persona: "Atacante", devolucion: "2099-01-01" }, "token-ajeno");
+    expect([prestamo.statusCode, prestamo.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const cabeceras = { authorization: "Bearer token-ajeno" };
+    const lista = await app.inject({ method: "GET", url: "/api/equipos", headers: cabeceras });
+    expect([lista.statusCode, lista.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(lista.body).not.toContain("Ana Pérez");
+    const devolucion = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: cabeceras });
+    expect([devolucion.statusCode, devolucion.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([{ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]);
+  });
+
+  it("sin CUENTAS_INVENTARIO no entra ninguna cuenta de servicio, tampoco la del inventario, y el equipo sigue libre", async () => {
+    await app.close();
+    await arrancar("");
+    const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+});
