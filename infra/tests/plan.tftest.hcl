@@ -225,6 +225,29 @@ run "sin_variables_propias_solo_las_de_la_plantilla" {
   }
 }
 
+run "las_cuentas_de_servicio_de_la_lista_llegan_al_servicio" {
+  command = plan
+
+  variables {
+    cuentas_de_servicio = ["inventario@otro-proyecto.iam.gserviceaccount.com", "123-compute@developer.gserviceaccount.com"]
+  }
+
+  assert {
+    condition     = contains([for e in google_cloud_run_v2_service.aplicacion.template[0].containers[0].env : "${e.name}=${e.value}"], "CUENTAS_DE_SERVICIO=inventario@otro-proyecto.iam.gserviceaccount.com,123-compute@developer.gserviceaccount.com")
+    error_message = "El servicio recibe la lista de cuentas de servicio en CUENTAS_DE_SERVICIO."
+  }
+}
+
+run "una_persona_no_va_en_la_lista_de_cuentas_de_servicio" {
+  command = plan
+
+  variables {
+    cuentas_de_servicio = ["ana@empresa.com"]
+  }
+
+  expect_failures = [var.cuentas_de_servicio]
+}
+
 run "rechaza_un_nombre_de_variable_no_valido" {
   command = plan
 
