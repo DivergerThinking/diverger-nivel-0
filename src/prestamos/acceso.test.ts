@@ -6,7 +6,7 @@ import { crearServidor } from "../../app/server.js";
 import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import { crearEquipo } from "../equipos/index.js";
-import { rutas } from "./index.js";
+import { prestarEquipo, rutas } from "./index.js";
 
 const { TOKENS } = vi.hoisted(() => {
   const TOKENS: Partial<Record<string, { aud: string; email: string; email_verified: boolean; name?: string }>> = {
@@ -76,5 +76,35 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
     const respuesta = await pedir("/api/equipos", "token-sin-verificar");
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("ver los equipos prestados (HU-PRE-02)", () => {
+  let app: FastifyInstance;
+  let id: string;
+
+  beforeEach(async () => {
+    const almacen = almacenEnMemoria();
+    ({ id } = await crearEquipo(almacen, "Portátil 07"));
+    await prestarEquipo(almacen, id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it("con sesión ve «Portátil 07» como prestado, con «Ana Pérez» y su fecha de devolución", async () => {
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos", headers: { authorization: "Bearer token-it" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]);
+  });
+
+  it("sin sesión recibe «Inicia sesión con Google.» y ni «Portátil 07» ni «Ana Pérez»", async () => {
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(respuesta.body).not.toContain("Portátil 07");
+    expect(respuesta.body).not.toContain("Ana Pérez");
   });
 });
