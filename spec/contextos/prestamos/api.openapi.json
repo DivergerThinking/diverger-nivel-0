@@ -1,0 +1,185 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Préstamos",
+    "version": "1.0.0",
+    "description": "Consulta de los equipos con su préstamo, préstamo y devolución. Copia la API fijada por el cliente."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "google": [] }],
+  "paths": {
+    "/api/equipos": {
+      "get": {
+        "operationId": "prestamos.listarEquipos",
+        "summary": "Ver los equipos",
+        "responses": {
+          "200": {
+            "description": "Lista de equipos; los prestados llevan también la persona y la fecha de devolución",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Equipo" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" }
+        }
+      }
+    },
+    "/api/equipos/{id}/prestamo": {
+      "post": {
+        "operationId": "prestamos.prestarEquipo",
+        "summary": "Prestar un equipo",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NuevoPrestamo" },
+              "example": { "persona": "Ana Pérez", "devolucion": "2099-11-20" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Equipo prestado",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EquipoPrestado" } }
+            }
+          },
+          "400": {
+            "description": "Faltan datos o la fecha no es una fecha real",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "examples": {
+                  "faltanDatos": { "value": { "error": "Faltan la persona o la fecha de devolución" } },
+                  "fechaNoValida": { "value": { "error": "La fecha de devolución no es válida" } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "El equipo ya está prestado",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "El equipo ya está prestado" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipos/{id}/devolucion": {
+      "post": {
+        "operationId": "prestamos.devolverEquipo",
+        "summary": "Apuntar la devolución",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Equipo devuelto",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EquipoLibre" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "El equipo no está prestado",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "El equipo no está prestado" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "google": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token de identidad de Google, con el correo verificado, emitido para el cliente OAuth de la aplicación, de una persona o de una cuenta de servicio"
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Id del equipo",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "SinSesion": {
+        "description": "Falta un token válido",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": "Inicia sesión con Google." }
+          }
+        }
+      },
+      "NoExiste": {
+        "description": "No existe el equipo",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": "No existe el equipo" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "NuevoPrestamo": {
+        "type": "object",
+        "required": ["persona", "devolucion"],
+        "properties": {
+          "persona": { "type": "string" },
+          "devolucion": { "type": "string", "description": "Fecha real con el formato AAAA-MM-DD; puede ser pasada" }
+        }
+      },
+      "EquipoLibre": {
+        "type": "object",
+        "required": ["id", "nombre", "prestado"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "prestado": { "type": "boolean", "const": false }
+        }
+      },
+      "EquipoPrestado": {
+        "type": "object",
+        "required": ["id", "nombre", "prestado", "persona", "devolucion"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "prestado": { "type": "boolean", "const": true },
+          "persona": { "type": "string" },
+          "devolucion": { "type": "string", "description": "Fecha con el formato AAAA-MM-DD, igual que se recibió" }
+        }
+      },
+      "Equipo": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/EquipoLibre" },
+          { "$ref": "#/components/schemas/EquipoPrestado" }
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
+    }
+  }
+}

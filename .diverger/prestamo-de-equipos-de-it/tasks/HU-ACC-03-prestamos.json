@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-ACC-03-prestamos",
+  "title": "Préstamos: apuntar préstamos desde el inventario (HU-ACC-03)",
+  "status": "pending",
+  "story": "HU-ACC-03",
+  "context": "prestamos",
+  "modules": ["src/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-PRE-03-prestamos", "HU-PRE-01-prestamos"]
+}
