@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App.js";
 import { siPuedeLlamar, type Pantalla, type Sesion } from "./pantallas.js";
 import type { BotonDeGoogle } from "./sesion.js";
@@ -27,7 +27,18 @@ describe("App", () => {
     render(<App botonDeGoogle={boton} pantallas={[]} />);
     expect(await screen.findByText("Hola, Ana")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();  // Sin pantallas, solo saluda.
-    expect(fetch).toHaveBeenCalledWith("/api/yo", { headers: { authorization: "Bearer token-bueno" } });
+    expect(fetch).toHaveBeenCalledWith("/api/yo", { method: "GET", headers: { authorization: "Bearer token-bueno" } });
+    expect(screen.queryByText("Inicia sesión con Google.")).toBeNull();
+  });
+
+  it("sin sesión, pide iniciarla junto al botón y no enseña ninguna pantalla (harness#1429)", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ googleClientId: "cliente" })));
+    const boton = vi.fn<BotonDeGoogle>(() => Promise.resolve());
+    render(<App botonDeGoogle={boton} pantallas={[{ id: "equipos-lista", titulo: "Equipos", Componente: () => <p>Lista</p> }]} />);
+    expect(screen.getByText("Inicia sesión con Google.")).toBeTruthy();
+    await waitFor(() => { expect(boton).toHaveBeenCalled(); });
+    expect(screen.queryByText("Lista")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("avisa, sin botón de Google, cuando el inicio de sesión no está configurado", async () => {
@@ -36,9 +47,10 @@ describe("App", () => {
     render(<App botonDeGoogle={boton} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicio de sesión sin configurar.");
     expect(boton).not.toHaveBeenCalled();
+    expect(screen.queryByText("Inicia sesión con Google.")).toBeNull();  // No se pide lo que no se puede hacer.
   });
 
-  it("avisa cuando el servidor no acepta el token", async () => {
+  it("cuando el servidor no acepta el token, enseña su mensaje tal cual y una sola vez (harness#1429)", async () => {
     vi.stubGlobal("fetch", (url: string) =>
       Promise.resolve(url === "/api/config" ? respuesta({ googleClientId: "cliente" }) : respuesta({ error: "Inicia sesión con Google." }, 401)),
     );
@@ -47,7 +59,28 @@ describe("App", () => {
       return Promise.resolve();
     };
     render(<App botonDeGoogle={boton} />);
-    expect((await screen.findByRole("alert")).textContent).toBe("Google no ha confirmado tu sesión.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+    expect(screen.getAllByText("Inicia sesión con Google.")).toHaveLength(1);
+  });
+
+  it("si entra después de un intento rechazado, quita el aviso", async () => {
+    vi.stubGlobal("fetch", (url: string, opciones?: { headers: { authorization: string } }) =>
+      Promise.resolve(
+        url === "/api/config" ? respuesta({ googleClientId: "cliente" })
+          : opciones?.headers.authorization === "Bearer token-bueno" ? respuesta({ email: "ana@example.com", nombre: "Ana" })
+            : respuesta({ error: "Inicia sesión con Google." }, 401)),
+    );
+    let entrar: (token: string) => void = () => undefined;
+    const boton: BotonDeGoogle = (_elemento, _clientId, alEntrar) => {
+      entrar = alEntrar;
+      alEntrar("token-malo");
+      return Promise.resolve();
+    };
+    render(<App botonDeGoogle={boton} pantallas={[]} />);
+    await screen.findByRole("alert");
+    entrar("token-bueno");
+    expect(await screen.findByText("Hola, Ana")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   describe("pantallas (ADR 0053 del harness)", () => {
