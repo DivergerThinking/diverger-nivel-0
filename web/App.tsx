@@ -91,7 +91,13 @@ export function App({ botonDeGoogle, pantallas = pantallasDeLaAplicacion }: AppP
       }
     >
       {sesion ? <p>Hola, {sesion.persona.nombre}</p> : <div ref={boton} />}
-      {sesion && actual && <actual.Componente key={actual.id} sesion={sesion} />}
+      {sesion && actual && (
+        // La raíz de la pantalla abierta, con su id: el recorrido de staging la reconoce por esta marca (contrato de
+        // pantallas, ADR 0093 del harness). La pone la plantilla, no cada pantalla.
+        <div data-pantalla={actual.id}>
+          <actual.Componente key={actual.id} sesion={sesion} />
+        </div>
+      )}
       {error && <Aviso tipo="error">{error}</Aviso>}
     </Pagina>
   );
