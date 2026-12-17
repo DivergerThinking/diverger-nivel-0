@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "COR-R1-P-08",
+  "title": "Corrección de P-08 (ronda 1): Apuntar un préstamo",
+  "status": "pending",
+  "story": "HU-PRE-01",
+  "context": "prestamos",
+  "modules": [
+    "src/prestamos",
+    "web/prestamos"
+  ],
+  "dependsOn": [],
+  "contracts": [
+    "spec/contextos/prestamos/api.openapi.json"
+  ],
+  "screens": [
+    {
+      "id": "prestamos-equipos",
+      "operations": [
+        "prestamos.listarEquipos",
+        "prestamos.prestarEquipo"
+      ]
+    }
+  ],
+  "correction": {
+    "check": "P-08",
+    "round": 1,
+    "screen": "Equipos",
+    "account": "cualquier persona con la sesión iniciada, sin ninguna comprobación: así es la pantalla que se abre al entrar. Sin sesión, la aplicación enseña «Inicia sesión con Google.» y ningún equipo",
+    "does": "En «Equipos»: una persona del equipo de IT con sesión iniciada y el equipo «Portátil 07» libre; apunta su préstamo a «Ana Pérez» con devolución el 20/11/2099",
+    "sees": "ve «Portátil 07» como prestado",
+    "cause": "aplicacion-hace-otra-cosa",
+    "explanation": "El formulario «Prestar» existe con sus marcas, pero la pantalla no carga la lista porque GET /api/equipos responde 401 a la cuenta de validación. Sin lista, no hay tabla y no hay equipos libres que prestar.",
+    "evidence": {
+      "captura": "P-08.png: pantalla «Equipos» con el aviso «Inicia sesión con Google.», sin tabla y sin formulario de préstamo.",
+      "pantallas": "spec/contextos/prestamos/pantallas.md:10: la persona presta un equipo libre con id, persona y devolucion.",
+      "codigo": "web/prestamos/Equipos.tsx:123-139: la Tabla y el Formulario operacion=\"prestamos.prestarEquipo\" dependen de la lista; src/prestamos/index.ts:30-33: 401 a las cuentas de servicio que no están en la lista."
+    },
+    "change": "Quitar de src/prestamos/index.ts el filtro de cuentaAutorizada/CUENTAS_INVENTARIO para que las rutas de préstamos acepten cualquier sesión válida.",
+    "fixes": [
+      "HU-PRE-01-prestamos"
+    ]
+  }
+}
