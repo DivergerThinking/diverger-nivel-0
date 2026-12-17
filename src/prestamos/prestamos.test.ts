@@ -67,6 +67,22 @@ describe("GET /api/equipos", () => {
   });
 });
 
+describe("ver los equipos de la oficina (HU-EQU-02)", () => {
+  it("con un token válido y «Portátil 07» sin prestar, responde 200 con su id, nombre y prestado: false, sin persona ni devolucion", async () => {
+    const almacen = almacenEnMemoria();
+    await crearEquipo(almacen, { nombre: "Portátil 07" }, () => PORTATIL);
+    const respuesta = await (await servidor(almacen)).inject({
+      url: "/api/equipos",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+    expect(respuesta.statusCode).toBe(200);
+    const [portatil] = respuesta.json<Record<string, unknown>[]>();
+    expect(portatil).toEqual({ id: PORTATIL, nombre: "Portátil 07", prestado: false });
+    expect(portatil).not.toHaveProperty("persona");
+    expect(portatil).not.toHaveProperty("devolucion");
+  });
+});
+
 describe("listarEquipos", () => {
   it("junta los equipos con los préstamos activos: el prestado lleva su persona y su devolución", async () => {
     const almacen = await conEquipos();

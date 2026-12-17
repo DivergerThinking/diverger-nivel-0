@@ -67,6 +67,48 @@ describe("pantalla Equipos", () => {
   });
 });
 
+describe("ver los equipos de la oficina (HU-EQU-02)", () => {
+  it("con «Portátil 07» y «Proyector sala 2» sin prestar, ve los dos como equipos sin prestar", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        respuesta([
+          { id: PORTATIL, nombre: "Portátil 07", prestado: false },
+          { id: PROYECTOR, nombre: "Proyector sala 2", prestado: false },
+        ]),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    for (const nombre of ["Portátil 07", "Proyector sala 2"]) {
+      const fila = (await within(tabla).findByText(nombre)).closest("tr");
+      expect(fila && within(fila).getByText("Sin prestar")).toBeTruthy();
+      expect(fila && within(fila).queryByText("Prestado")).toBeNull();
+    }
+  });
+
+  it("sin ningún equipo, ve la lista vacía y la opción de dar de alta uno", async () => {
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(
+        url === "/api/config" ? respuesta({ googleClientId: "cliente" })
+          : url === "/api/yo" ? respuesta({ email: "it@example.com", nombre: "IT" })
+            : respuesta([]),
+      ),
+    );
+    const boton: BotonDeGoogle = (_elemento, _clientId, alEntrar) => {
+      alEntrar("token-de-it");
+      return Promise.resolve();
+    };
+    // La entrada del alta la exporta el contexto «equipos»; aquí basta su título en el menú.
+    const alta = { id: "equipos-alta", titulo: "Alta de equipos", Componente: () => null };
+    render(<App botonDeGoogle={boton} pantallas={[...pantallas, alta]} />);
+    const vacia = await screen.findByText(SIN_EQUIPOS);
+    expect(vacia.closest("[data-pantalla]")?.getAttribute("data-pantalla")).toBe("prestamos-equipos");
+    expect(screen.queryByText("Sin prestar")).toBeNull();
+    const menu = screen.getByRole("navigation", { name: "Pantallas" });
+    expect(await within(menu).findByRole("button", { name: "Alta de equipos" })).toBeTruthy();
+  });
+});
+
 describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
   it("al iniciar sesión con «it@example.com», ve la pantalla de los equipos de la oficina", async () => {
     vi.stubGlobal("fetch", (url: string) =>
