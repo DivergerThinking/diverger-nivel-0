@@ -82,6 +82,18 @@ describe("App", () => {
       expect(screen.getByRole("button", { name: "Equipos" }).getAttribute("aria-current")).toBe("page");
     });
 
+    it("marca la pantalla abierta y cada entrada del menú con su id, como pide el contrato de pantallas (harness#1342)", async () => {
+      entrar({ email: "ana@example.com", nombre: "Ana", it: true });
+      const abierta = (await screen.findByText("Lista de equipos para Ana con token-bueno")).closest("[data-pantalla]");
+      expect(abierta?.getAttribute("data-pantalla")).toBe("equipos-lista");
+      const menu = screen.getByRole("navigation", { name: "Pantallas" });
+      expect([...menu.querySelectorAll("[data-ir-a]")].map((b) => b.getAttribute("data-ir-a"))).toEqual(["equipos-lista", "prestamos-vencidos", "prestamos-mios"]);
+      fireEvent.click(screen.getByRole("button", { name: "Vencidos" }));
+      const otra = (await screen.findByText("Préstamos vencidos para Ana con token-bueno")).closest("[data-pantalla]");
+      expect(otra?.getAttribute("data-pantalla")).toBe("prestamos-vencidos");
+      expect(document.querySelectorAll("[data-pantalla]")).toHaveLength(1);
+    });
+
     it("cambia de pantalla desde el menú", async () => {
       entrar({ email: "ana@example.com", nombre: "Ana", it: true });
       fireEvent.click(await screen.findByRole("button", { name: "Vencidos" }));
