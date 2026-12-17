@@ -1,4 +1,4 @@
-// HU-ACC-03 y HU-ACC-04: el inventario de IT apunta préstamos y consulta los equipos por la API con el token de su cuenta
+// HU-ACC-03, HU-ACC-04 y HU-ACC-05: el inventario de IT apunta préstamos y devoluciones y consulta los equipos por la API con el token de su cuenta
 // de servicio. Pasa por el servidor
 // entero, con la verificación de lib/auth.ts, y solo se simula Google: un token vale para el cliente OAuth al que se emitió.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -116,6 +116,63 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
     const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
     expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
     expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+});
+
+describe("POST /api/equipos/{id}/devolucion desde el inventario de IT (HU-ACC-05)", () => {
+  let app: FastifyInstance;
+  let almacen: Almacen;
+  let id: string;
+
+  beforeEach(async () => {
+    vi.stubEnv("CUENTAS_INVENTARIO", "inventario@proyecto.iam.gserviceaccount.com");
+    almacen = almacenEnMemoria();
+    ({ id } = await crearEquipo(almacen, "Portátil 07"));
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  const devolver = (equipo: string, token: string | null = "token-inventario") =>
+    app.inject({ method: "POST", url: `/api/equipos/${equipo}/devolucion`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+  const prestadoAAna = () => ({ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" });
+
+  it("con «Portátil 07» prestado a «Ana Pérez» recibe un 200 con id, nombre y prestado: false, y el equipo se puede volver a prestar", async () => {
+    await prestarEquipo(almacen, id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await devolver(id);
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([200, { id, nombre: "Portátil 07", prestado: false }]);
+    expect(await listarEquipos(almacen)).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+    await expect(prestarEquipo(almacen, id, { persona: "Luis Gil", devolucion: "2099-12-01" })).resolves.toMatchObject({ prestado: true });
+  });
+
+  it("con el id «no-existe» recibe un 404 con «No existe el equipo»", async () => {
+    const respuesta = await devolver("no-existe");
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([404, { error: "No existe el equipo" }]);
+  });
+
+  it("con «Portátil 07» libre recibe un 409 con «El equipo no está prestado»", async () => {
+    const respuesta = await devolver(id);
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([409, { error: "El equipo no está prestado" }]);
+    expect(await listarEquipos(almacen)).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("sin token recibe un 401 con «Inicia sesión con Google.» y el equipo sigue prestado a «Ana Pérez»", async () => {
+    await prestarEquipo(almacen, id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await devolver(id, null);
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([prestadoAAna()]);
+  });
+
+  it("con el correo «inventario@example.com» sin verificar recibe un 401 y el equipo sigue prestado a «Ana Pérez»", async () => {
+    await prestarEquipo(almacen, id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await devolver(id, "token-sin-verificar");
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([prestadoAAna()]);
   });
 });
 
