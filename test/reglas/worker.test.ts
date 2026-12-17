@@ -1286,6 +1286,22 @@ cat "$RUNNER_TEMP/respuesta-claude"`);
       expect(spawnSync("git", ["status", "--porcelain"], { cwd: worktree, encoding: "utf8" }).stdout).toBe("?? src/prestamos/rutas.ts\n");
     });
 
+    it("recibe los criterios de la historia, para bloquear un arreglo que incumple uno (harness#1433)", () => {
+      responde(JSON.stringify({ veredicto: "comentar", bloqueos: [], comentarios: [] }));
+      const tarea = join(dir, "tarea.json");
+      const args = () => readFileSync(join(temp, "args-claude"), "utf8");
+      writeFileSync(tarea, JSON.stringify({ id: "HU-PRE-01-prestamos", story: "HU-PRE-01" }));
+      escribir(worktree, "tests/aceptacion/HU-PRE-01.feature", "Característica: HU-PRE-01\n");
+      expect(auditar({ FICHERO_TAREA: tarea }).codigo).toBe(0);
+      expect(args()).toContain("los criterios de aceptación de su historia, en tests/aceptacion/HU-PRE-01.feature");
+      // La historia es un dato del plan: una que no vale como nombre, o sin su fichero, no llega y no para la revisión.
+      for (const story of ["../../etc/passwd", "HU-PRE-02"]) {
+        writeFileSync(tarea, JSON.stringify({ story }));
+        expect(auditar({ FICHERO_TAREA: tarea }).codigo).toBe(0);
+        expect(args()).not.toContain("criterios de aceptación");
+      }
+    });
+
     it("sin fallos explotables, comenta y deja pasar el intento", () => {
       responde(JSON.stringify({ veredicto: "comentar", bloqueos: [], comentarios: [{ fichero: "src/prestamos/rutas.ts", linea: 9, texto: "Registrar los intentos fallidos." }] }));
       const r = auditar();
