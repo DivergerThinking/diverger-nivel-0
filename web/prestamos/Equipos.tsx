@@ -16,6 +16,7 @@ const COLUMNAS = [
   { id: "estado", titulo: "Estado" },
   { id: "persona", titulo: "Persona" },
   { id: "devolucion", titulo: "Devolución" },
+  { id: "accion", titulo: "Acción" },
 ];
 
 /** La fecha AAAA-MM-DD de la API como DD/MM/AAAA. */
@@ -27,10 +28,11 @@ function fechaDeLaPantalla(fecha: string): string {
 const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
 
 /**
- * Equipos (pantalla prestamos-equipos, HU-ACC-01, HU-EQU-02, HU-PRE-01 y HU-PRE-02): la que se abre al entrar. Enseña el correo de la
- * sesión iniciada y la lista de equipos, con su estado y, en los prestados, la persona y la fecha de devolución. Debajo,
- * el formulario para prestar un equipo libre, que se envía también incompleto para que se vea el mensaje de la API. Después
- * de cada préstamo, también si falla, se vuelve a pedir la lista. Si la API falla, enseña su mensaje tal cual.
+ * Equipos (pantalla prestamos-equipos, HU-ACC-01, HU-EQU-02, HU-PRE-01, HU-PRE-02 y HU-PRE-03): la que se abre al entrar. Enseña el
+ * correo de la sesión iniciada y la lista de equipos, con su estado y, en los prestados, la persona, la fecha de devolución
+ * y el botón para apuntar la devolución. Debajo, el formulario para prestar un equipo libre, que se envía también incompleto
+ * para que se vea el mensaje de la API. Después de cada préstamo o devolución, también si falla, se vuelve a pedir la lista.
+ * Si la API falla, enseña su mensaje tal cual.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [lista, setLista] = useState<EquipoDeLaApi[] | null>(null);
@@ -61,24 +63,35 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   // Sin elegir, o si el elegido ya no está libre, el formulario propone el primer equipo libre.
   const elegido = libres.some((e) => e.id === equipo) ? equipo : (libres[0]?.id ?? null);
 
-  async function prestar() {
-    if (!elegido) return;
+  /** Lanza una acción sobre la API y después, también si falla, vuelve a pedir la lista. Si falla, enseña su mensaje. */
+  async function actuar(accion: () => Promise<unknown>) {
     setEnviando(true);
     setError(null);
     try {
-      await api(sesion, `/api/equipos/${encodeURIComponent(elegido)}/prestamo`, { metodo: "POST", cuerpo: { persona, devolucion } });
-      setPersona("");
-      setDevolucion("");
+      await accion();
     } catch (motivo: unknown) {
       setError(mensajeDe(motivo));
     }
     try {
       setLista(await pedirLista());
     } catch {
-      // Se queda la lista anterior; el aviso enseña, si lo hay, el error del préstamo.
+      // Se queda la lista anterior; el aviso enseña, si lo hay, el error de la acción.
     } finally {
       setEnviando(false);
     }
+  }
+
+  async function prestar() {
+    if (!elegido) return;
+    await actuar(async () => {
+      await api(sesion, `/api/equipos/${encodeURIComponent(elegido)}/prestamo`, { metodo: "POST", cuerpo: { persona, devolucion } });
+      setPersona("");
+      setDevolucion("");
+    });
+  }
+
+  async function devolver(id: string) {
+    await actuar(() => api(sesion, `/api/equipos/${encodeURIComponent(id)}/devolucion`, { metodo: "POST" }));
   }
 
   const filas = (lista ?? []).map((e) => ({
@@ -87,6 +100,19 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
     estado: <EtiquetaEstado texto={e.prestado ? "Prestado" : "Libre"} tono={e.prestado ? "neutro" : "exito"} />,
     persona: e.prestado ? e.persona : "",
     devolucion: e.prestado && e.devolucion ? fechaDeLaPantalla(e.devolucion) : "",
+    accion: e.prestado ? (
+      <Boton
+        operacion="prestamos.devolverEquipo"
+        desactivado={enviando}
+        alPulsar={() => {
+          void devolver(e.id);
+        }}
+      >
+        Devolver
+      </Boton>
+    ) : (
+      ""
+    ),
   }));
 
   return (

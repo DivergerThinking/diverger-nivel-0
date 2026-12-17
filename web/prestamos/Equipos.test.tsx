@@ -246,3 +246,41 @@ describe("pantalla Equipos: apuntar un préstamo (HU-PRE-01)", () => {
     expect(formulario.querySelector('select[name="id"]')).not.toBeNull();
   });
 });
+
+describe("pantalla Equipos: apuntar una devolución (HU-PRE-03)", () => {
+  it("devuelve «Portátil 07» prestado a «Ana Pérez» hasta el 20/11/2099 con el token de la sesión y lo enseña libre, sin persona ni fecha", async () => {
+    const fetch = simularPrestamo([[prestadoA("Ana Pérez", "2099-11-20")], [LIBRE]], () => respuesta(LIBRE));
+    render(<Equipos sesion={SESION} />);
+    const fila = await filaDe("Portátil 07");
+    fireEvent.click(await within(fila).findByRole("button", { name: "Devolver" }));
+    expect(await screen.findByText("Libre")).toBeTruthy();
+    const libre = await filaDe("Portátil 07");
+    expect(within(libre).queryByText("Ana Pérez")).toBeNull();
+    expect(within(libre).queryByText("20/11/2099")).toBeNull();
+    expect(within(libre).queryByRole("button", { name: "Devolver" })).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${PORTATIL}/devolucion`, { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("si «Portátil 07» ya está devuelto, enseña «El equipo no está prestado» y la lista vuelta a pedir lo enseña libre", async () => {
+    const fetch = simularPrestamo([[prestadoA("Ana Pérez", "2099-11-20")], [LIBRE]], () => respuesta({ error: "El equipo no está prestado" }, 409));
+    render(<Equipos sesion={SESION} />);
+    const fila = await filaDe("Portátil 07");
+    fireEvent.click(await within(fila).findByRole("button", { name: "Devolver" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+    expect(await screen.findByText("Libre")).toBeTruthy();
+    expect(within(await filaDe("Portátil 07")).queryByText("Ana Pérez")).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("solo los equipos prestados llevan el botón de devolver, con la marca de su operación", async () => {
+    simularApi(respuesta([
+      { id: PORTATIL, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+      { id: PROYECTOR, nombre: "Proyector sala 2", prestado: false },
+    ]));
+    render(<Equipos sesion={SESION} />);
+    const boton = await within(await filaDe("Portátil 07")).findByRole("button", { name: "Devolver" });
+    expect(boton.getAttribute("data-operacion")).toBe("prestamos.devolverEquipo");
+    expect(within(await filaDe("Proyector sala 2")).queryByRole("button", { name: "Devolver" })).toBeNull();
+  });
+});
