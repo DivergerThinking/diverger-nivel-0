@@ -12,6 +12,8 @@ const { TOKENS } = vi.hoisted(() => {
   const TOKENS: Partial<Record<string, { aud: string; email: string; email_verified: boolean; name?: string }>> = {
     "token-it": { aud: "cliente-de-la-aplicacion", email: "it@example.com", email_verified: true, name: "IT" },
     "token-sin-verificar": { aud: "cliente-de-la-aplicacion", email: "it@example.com", email_verified: false },
+    "token-validacion": { aud: "cliente-de-la-aplicacion", email: "diverger-validacion@proyecto-app.iam.gserviceaccount.com", email_verified: true },
+    "token-ajeno": { aud: "cliente-de-la-aplicacion", email: "atacante@otro-proyecto.iam.gserviceaccount.com", email_verified: true },
   };
   return { TOKENS };
 });
@@ -31,6 +33,8 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
   let id: string;
 
   beforeEach(async () => {
+    // El proyecto de GCP donde corre la aplicación, el de la cuenta de validación del recorrido de staging.
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proyecto-app");
     const almacen = almacenEnMemoria();
     ({ id } = await crearEquipo(almacen, "Portátil 07"));
     const googleClientId = "cliente-de-la-aplicacion";
@@ -39,6 +43,7 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
 
   afterEach(async () => {
     await app.close();
+    vi.unstubAllEnvs();
   });
 
   const pedir = (url: string, token?: string) =>
@@ -49,6 +54,18 @@ describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
     const respuesta = await pedir("/api/equipos", "token-it");
     expect(respuesta.statusCode).toBe(200);
     expect(respuesta.json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("con la sesión de la cuenta de servicio de validación, del proyecto de la aplicación, también ve los equipos", async () => {
+    const respuesta = await pedir("/api/equipos", "token-validacion");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("con el token de una cuenta de servicio de otro proyecto recibe «Inicia sesión con Google.» y ningún equipo", async () => {
+    const respuesta = await pedir("/api/equipos", "token-ajeno");
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(respuesta.body).not.toContain("Portátil 07");
   });
 
   it("sin sesión recibe «Inicia sesión con Google.» y ningún equipo", async () => {

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "COR-R1-P-04",
   "title": "Corrección de P-04 (ronda 1): Entrar con la cuenta de Google",
-  "status": "pending",
+  "status": "done",
   "story": "HU-ACC-01",
   "context": "prestamos",
   "modules": [

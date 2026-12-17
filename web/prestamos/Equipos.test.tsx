@@ -38,6 +38,16 @@ describe("pantalla Equipos", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
   });
 
+  it("con la sesión iniciada de una cuenta de servicio enseña la sesión y la tabla de equipos con su marca", async () => {
+    const cuenta: Sesion = { token: "token-de-validacion", persona: { email: "diverger-validacion@proyecto.iam.gserviceaccount.com", nombre: "Validación" } };
+    simularApi(respuesta([{ id: PORTATIL, nombre: "Portátil 07", prestado: false }]));
+    render(<Equipos sesion={cuenta} />);
+    expect(screen.getByText("Sesión iniciada como diverger-validacion@proyecto.iam.gserviceaccount.com")).toBeTruthy();
+    expect(await filaDe("Portátil 07")).toBeTruthy();
+    expect(document.querySelector('[data-operacion="prestamos.listarEquipos"]')).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("enseña cada equipo con su estado y, en los prestados, la persona y la fecha como DD/MM/AAAA", async () => {
     simularApi(respuesta([
       { id: PORTATIL, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },

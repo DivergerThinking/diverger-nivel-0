@@ -12,8 +12,11 @@ import { listarEquipos, prestarEquipo, rutas } from "./index.js";
 const { TOKENS } = vi.hoisted(() => {
   const TOKENS: Partial<Record<string, { aud: string; email: string; email_verified: boolean }>> = {
     "token-inventario": { aud: "cliente-de-la-aplicacion", email: "inventario@proyecto.iam.gserviceaccount.com", email_verified: true },
+    // La cuenta de validación es del proyecto de GCP donde corre la aplicación (GOOGLE_CLOUD_PROJECT en los tests).
+    "token-validacion": { aud: "cliente-de-la-aplicacion", email: "diverger-validacion@proyecto-app.iam.gserviceaccount.com", email_verified: true },
     // Cualquier cuenta de servicio puede pedir a Google un token con la audiencia de la aplicación.
     "token-ajeno": { aud: "cliente-de-la-aplicacion", email: "atacante@otro-proyecto.iam.gserviceaccount.com", email_verified: true },
+    "token-otro-cliente": { aud: "otro-cliente", email: "inventario@proyecto.iam.gserviceaccount.com", email_verified: true },
     "token-sin-verificar": { aud: "cliente-de-la-aplicacion", email: "inventario@example.com", email_verified: false },
   };
   return { TOKENS };
@@ -34,8 +37,9 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
   let almacen: Almacen;
   let id: string;
 
-  async function arrancar(cuentasInventario: string) {
+  async function arrancar(cuentasInventario: string, proyecto: string) {
     vi.stubEnv("CUENTAS_INVENTARIO", cuentasInventario);
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", proyecto);
     almacen = almacenEnMemoria();
     ({ id } = await crearEquipo(almacen, "Portátil 07"));
     const googleClientId = "cliente-de-la-aplicacion";
@@ -43,7 +47,7 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
   }
 
   beforeEach(async () => {
-    await arrancar("inventario@proyecto.iam.gserviceaccount.com");
+    await arrancar("inventario@proyecto.iam.gserviceaccount.com", "proyecto-app");
   });
 
   afterEach(async () => {
@@ -97,6 +101,19 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
     expect(await listarEquipos(almacen)).toEqual([libre()]);
   });
 
+  it("con el token de una cuenta de servicio emitido para otro cliente OAuth recibe un 401 y el equipo sigue libre", async () => {
+    const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" }, "token-otro-cliente");
+    expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    expect(await listarEquipos(almacen)).toEqual([libre()]);
+  });
+
+  it("una cuenta de servicio del proyecto de la aplicación presta y devuelve, sin estar en CUENTAS_INVENTARIO", async () => {
+    const prestamo = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" }, "token-validacion");
+    expect(prestamo.statusCode).toBe(201);
+    const devolucion = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: { authorization: "Bearer token-validacion" } });
+    expect([devolucion.statusCode, devolucion.json()]).toEqual([200, libre()]);
+  });
+
   it("con el token de la cuenta de servicio de otro proyecto, emitido para la aplicación, no ve, ni presta ni devuelve equipos", async () => {
     const prestamo = await prestar(id, { persona: "Atacante", devolucion: "2099-01-01" }, "token-ajeno");
     expect([prestamo.statusCode, prestamo.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
@@ -110,9 +127,9 @@ describe("POST /api/equipos/{id}/prestamo desde el inventario de IT (HU-ACC-03)"
     expect(await listarEquipos(almacen)).toEqual([{ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]);
   });
 
-  it("sin CUENTAS_INVENTARIO no entra ninguna cuenta de servicio, tampoco la del inventario, y el equipo sigue libre", async () => {
+  it("sin CUENTAS_INVENTARIO solo entran las cuentas de servicio del proyecto: la del inventario, de otro, no, y el equipo sigue libre", async () => {
     await app.close();
-    await arrancar("");
+    await arrancar("", "proyecto-app");
     const respuesta = await prestar(id, { persona: "Ana Pérez", devolucion: "2099-11-20" });
     expect([respuesta.statusCode, respuesta.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
     expect(await listarEquipos(almacen)).toEqual([libre()]);
@@ -126,6 +143,7 @@ describe("POST /api/equipos/{id}/devolucion desde el inventario de IT (HU-ACC-05
 
   beforeEach(async () => {
     vi.stubEnv("CUENTAS_INVENTARIO", "inventario@proyecto.iam.gserviceaccount.com");
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proyecto-app");
     almacen = almacenEnMemoria();
     ({ id } = await crearEquipo(almacen, "Portátil 07"));
     const googleClientId = "cliente-de-la-aplicacion";
@@ -183,6 +201,7 @@ describe("GET /api/equipos desde el inventario de IT (HU-ACC-04)", () => {
 
   beforeEach(async () => {
     vi.stubEnv("CUENTAS_INVENTARIO", "inventario@proyecto.iam.gserviceaccount.com");
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proyecto-app");
     const almacen = almacenEnMemoria();
     ({ id: proyector } = await crearEquipo(almacen, "Proyector sala 2"));
     ({ id: portatil } = await crearEquipo(almacen, "Portátil 07"));
