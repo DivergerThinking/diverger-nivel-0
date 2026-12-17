@@ -214,6 +214,45 @@ describe("apuntar un préstamo (HU-PRE-01)", () => {
   });
 });
 
+describe("rechazar un préstamo con datos incorrectos (HU-PRE-04)", () => {
+  const SIN_PRESTAR = { id: PORTATIL, nombre: "Portátil 07", prestado: false };
+
+  it.each([
+    ["criterio 3: sin persona", { devolucion: "2099-11-20" }],
+    ["criterio 4: sin fecha de devolución", { persona: "Ana Pérez" }],
+  ])("%s responde 400 «Faltan la persona o la fecha de devolución» y «Portátil 07» sigue sin prestar", async (_caso, cuerpo) => {
+    const almacen = await conEquipos();
+    const respuesta = await prestar(almacen, PORTATIL, cuerpo);
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+    expect(await listarEquipos(almacen)).toContainEqual(SIN_PRESTAR);
+  });
+
+  it("criterio 5: con la fecha «2026-02-30» responde 400 «La fecha de devolución no es válida» y «Portátil 07» sigue sin prestar", async () => {
+    const almacen = await conEquipos();
+    const respuesta = await prestar(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(await listarEquipos(almacen)).toContainEqual(SIN_PRESTAR);
+  });
+
+  it("criterio 6: POST /api/equipos/no-existe/prestamo responde 404 «No existe el equipo»", async () => {
+    const almacen = await conEquipos();
+    const respuesta = await prestar(almacen, "no-existe", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+
+  it("después de un préstamo rechazado, el mismo préstamo con los datos completos se apunta", async () => {
+    const almacen = await conEquipos();
+    expect((await prestar(almacen, PORTATIL, { persona: "", devolucion: "2099-11-20" })).statusCode).toBe(400);
+    const respuesta = await prestar(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(await listarEquipos(almacen)).toContainEqual({ ...SIN_PRESTAR, prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" });
+  });
+});
+
 async function devolver(almacen: Almacen, id: string, token = "token-de-it") {
   return (await servidor(almacen)).inject({
     method: "POST",

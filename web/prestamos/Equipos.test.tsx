@@ -234,6 +234,63 @@ describe("apuntar un préstamo (HU-PRE-01)", () => {
   });
 });
 
+describe("rechazar un préstamo con datos incorrectos (HU-PRE-04)", () => {
+  const FALTAN = "Faltan la persona o la fecha de devolución";
+
+  it("criterio 1: tras ver «Faltan la persona o la fecha de devolución», completa la persona y la fecha, confirma y ve «Portátil 07» prestado", async () => {
+    // El primer préstamo, incompleto, falla; el segundo, completo, se apunta.
+    let enviados = 0;
+    const fetch = simularApi([[LIBRE], [LIBRE], [DE_ANA]], () =>
+      enviados++ === 0 ? respuesta({ error: FALTAN }, 400) : respuesta(DE_ANA, 201),
+    );
+    render(<Equipos sesion={SESION} />);
+    const formulario = await rellenarPrestamo(PORTATIL, "", "");
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe(FALTAN);
+    await waitFor(() => {
+      expect(fetch.mock.calls.filter(([url]) => url === "/api/equipos")).toHaveLength(2);
+    });
+    await rellenarPrestamo(null, "Ana Pérez", "2099-11-20");
+    fireEvent.submit(formulario);
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Portátil 07").closest("tr");
+      expect(fila && within(fila).queryByText("Prestado")).toBeTruthy();
+    });
+    const fila = within(tabla).getByText("Portátil 07").closest("tr");
+    expect(fila && within(fila).getByText("Ana Pérez")).toBeTruthy();
+    expect(fila && within(fila).getByText("20/11/2099")).toBeTruthy();
+    expect(fetch).toHaveBeenLastCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${PORTATIL}/prestamo`, {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "Ana Pérez", devolucion: "2099-11-20" }),
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("criterio 2: con la fecha 20/11/2099 y la persona vacía, ve «Faltan la persona o la fecha de devolución» y «Portátil 07» sigue sin prestar", async () => {
+    const fetch = simularApi([[LIBRE], [LIBRE]], () => respuesta({ error: FALTAN }, 400));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await rellenarPrestamo(PORTATIL, "", "2099-11-20");
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe(FALTAN);
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/equipos/${PORTATIL}/prestamo`,
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ persona: "", devolucion: "2099-11-20" }) }),
+    );
+    await waitFor(() => {
+      expect(fetch.mock.calls.filter(([url]) => url === "/api/equipos")).toHaveLength(2);
+    });
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    const fila = (await within(tabla).findByText("Portátil 07")).closest("tr");
+    expect(fila && within(fila).getByText("Sin prestar")).toBeTruthy();
+    expect(fila && within(fila).queryByText("Prestado")).toBeNull();
+    // La fecha escrita se conserva para completar la persona.
+    expect(within(formulario).getByLabelText<HTMLInputElement>("Fecha de devolución").value).toBe("2099-11-20");
+  });
+});
+
 /** El botón «Devolver» de la fila de «Portátil 07», cuando ya ha llegado la lista. */
 async function botonDevolver() {
   const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
