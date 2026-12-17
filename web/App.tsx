@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BotonDeGoogle } from "./sesion.js";
 import type { Pantalla, Persona, Sesion } from "./pantallas.js";
+import { api } from "./pantallas.js";
 import { pantallas as pantallasDeLaAplicacion } from "./pantallas.gen.js";
 import { Aviso, Menu, Pagina } from "./kit/index.js";
 
@@ -11,7 +12,8 @@ export interface AppProps {
 }
 
 /**
- * Pide la configuración y muestra el botón de Google. Con la sesión iniciada, saluda a la persona y enseña el menú de
+ * Pide la configuración y muestra el botón de Google con «Inicia sesión con Google.», el mismo texto con el que la API
+ * responde sin sesión; si el servidor rechaza la sesión, muestra su mensaje en lugar de ese texto. Con la sesión iniciada, saluda a la persona y enseña el menú de
  * las pantallas que puede ver y la elegida, que recibe el token y la persona (ADR 0053 del harness). Todo con los
  * componentes del sistema de diseño, web/kit/ (ADR 0058 del harness).
  */
@@ -30,9 +32,10 @@ export function App({ botonDeGoogle, pantallas = pantallasDeLaAplicacion }: AppP
     const elemento = boton.current;
     if (!elemento) return;
     const entrar = async (token: string) => {
-      const respuesta = await fetch("/api/yo", { headers: { authorization: `Bearer ${token}` } });
-      if (!respuesta.ok) throw new Error("Google no ha confirmado tu sesión.");
-      setSesion({ token, persona: (await respuesta.json()) as Persona });
+      // Si el servidor no acepta el token, api() lanza su mensaje, que se enseña tal cual (harness#1429).
+      const persona = await api<Persona>({ token }, "/api/yo");
+      setError(null);
+      setSesion({ token, persona });
     };
     const iniciar = async () => {
       const respuesta = await fetch("/api/config");
@@ -90,6 +93,7 @@ export function App({ botonDeGoogle, pantallas = pantallasDeLaAplicacion }: AppP
         ) : undefined
       }
     >
+      {!sesion && !error && <p>Inicia sesión con Google.</p>}
       {sesion ? <p>Hola, {sesion.persona.nombre}</p> : <div ref={boton} />}
       {sesion && actual && (
         // La raíz de la pantalla abierta, con su id: el recorrido de staging la reconoce por esta marca (contrato de

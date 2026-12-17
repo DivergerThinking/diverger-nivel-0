@@ -45,7 +45,7 @@ export class ErrorDeLaApi extends Error {
  * Llama a la API con el token de la sesión y devuelve el cuerpo JSON. Con un código de error, lanza ErrorDeLaApi con
  * el mensaje que da la API, o uno genérico si no lo da.
  */
-export async function api<T>(sesion: Sesion, ruta: string, opciones: { metodo?: string; cuerpo?: unknown } = {}): Promise<T> {
+export async function api<T>(sesion: Pick<Sesion, "token">, ruta: string, opciones: { metodo?: string; cuerpo?: unknown } = {}): Promise<T> {
   const cabeceras: Record<string, string> = { authorization: `Bearer ${sesion.token}` };
   if (opciones.cuerpo !== undefined) cabeceras["content-type"] = "application/json";
   const respuesta = await fetch(ruta, {
