@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-ACC-04-prestamos",
   "title": "Préstamos: consultar los equipos desde el inventario (HU-ACC-04)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-ACC-04",
   "context": "prestamos",
   "modules": ["src/prestamos"],
