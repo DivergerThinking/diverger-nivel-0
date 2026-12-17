@@ -17,7 +17,8 @@ function comoFecha(aaaammdd: string): string {
 
 /**
  * Equipos (HU-ACC-01): la pantalla que se abre al entrar. Pide a GET /api/equipos los equipos de la oficina y los enseña
- * con su estado y, en los prestados, la persona y la fecha de devolución. Si la API falla, enseña su mensaje tal cual.
+ * con su estado y, en los prestados, la persona y la fecha de devolución. Si la API falla, enseña su mensaje tal cual:
+ * sin una sesión válida (HU-ACC-03), «Inicia sesión con Google.» y ningún equipo.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<EstadoEquipo[] | null>(null);
