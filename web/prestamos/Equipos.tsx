@@ -25,7 +25,7 @@ function fechaDeLaPantalla(fecha: string): string {
 }
 
 /**
- * Equipos (pantalla prestamos-equipos, HU-ACC-01): la que se abre al entrar. Enseña el correo de la sesión iniciada y la
+ * Equipos (pantalla prestamos-equipos, HU-ACC-01 y HU-EQU-02): la que se abre al entrar. Enseña el correo de la sesión iniciada y la
  * lista de equipos, con su estado y, en los prestados, la persona y la fecha de devolución. Si la API falla, enseña su
  * mensaje tal cual y ningún equipo.
  */
