@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-ACC-03-prestamos",
+  "title": "Préstamos: rechazar peticiones sin una sesión válida (HU-ACC-03)",
+  "status": "pending",
+  "story": "HU-ACC-03",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "screens": [
+    { "id": "prestamos-equipos", "operations": ["prestamos.listarEquipos"] }
+  ],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-ACC-01-prestamos"]
+}
