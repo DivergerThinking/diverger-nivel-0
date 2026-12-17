@@ -1,11 +1,22 @@
 // Interfaz pública del contexto «prestamos»: lo único que pueden importar los demás (ADR 0003).
 import type { FastifyPluginAsync } from "fastify";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquipos, prestarEquipo, PrestamoRechazado } from "./prestamos.js";
+import { devolverEquipo, listarEquipos, prestarEquipo, PrestamoRechazado } from "./prestamos.js";
 
-export { listarEquipos, prestarEquipo, type Equipo, type EquipoPrestado } from "./prestamos.js";
+export { devolverEquipo, listarEquipos, prestarEquipo, type Equipo, type EquipoLibre, type EquipoPrestado } from "./prestamos.js";
 
 export const SIN_SESION = "Inicia sesión con Google.";
+
+/** La respuesta de la operación: su código de éxito con el equipo, o el código y el mensaje del rechazo. */
+function responder<T>(operacion: Promise<T>, exito: number): Promise<{ status: number; cuerpo: T | { error: string } }> {
+  return operacion.then(
+    (equipo) => ({ status: exito, cuerpo: equipo }),
+    (error: unknown) => {
+      if (error instanceof PrestamoRechazado) return { status: error.status, cuerpo: { error: error.message } };
+      throw error;
+    },
+  );
+}
 
 /**
  * Rutas del contrato spec/contextos/prestamos/api.openapi.json. La sesión la comprueba app/server.ts; además, ninguna ruta
@@ -22,13 +33,11 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   });
   app.get("/api/equipos", () => listarEquipos(almacen));
   app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
-    const respuesta = await prestarEquipo(almacen, request.params.id, request.body).then(
-      (equipo) => ({ status: 201, cuerpo: equipo }),
-      (error: unknown) => {
-        if (error instanceof PrestamoRechazado) return { status: error.status, cuerpo: { error: error.message } };
-        throw error;
-      },
-    );
+    const respuesta = await responder(prestarEquipo(almacen, request.params.id, request.body), 201);
+    return reply.code(respuesta.status).send(respuesta.cuerpo);
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    const respuesta = await responder(devolverEquipo(almacen, request.params.id), 200);
     return reply.code(respuesta.status).send(respuesta.cuerpo);
   });
   return Promise.resolve();
