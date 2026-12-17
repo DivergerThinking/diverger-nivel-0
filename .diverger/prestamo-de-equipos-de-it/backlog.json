@@ -1,0 +1,935 @@
+{
+  "schemaVersion": 1,
+  "initiative": {
+    "id": "prestamo-de-equipos-de-it",
+    "title": "Préstamo de equipos de IT",
+    "vision": "Que IT tenga una lista de los equipos de la oficina donde apuntar a quién ha prestado cada uno y cuándo lo devuelve.",
+    "language": "es",
+    "summary": "Hoy los préstamos se apuntan en una hoja de cálculo que nadie mantiene al día. No se sabe qué equipos están prestados ni a quién, y cada pocos meses se pierde alguno o alguien se queda sin portátil.\n\nEl equipo de IT tendrá una aplicación en el navegador para dar de alta los equipos, apuntar préstamos y devoluciones y ver quién tiene cada uno. El inventario de IT usará los mismos datos con la API que fija el anexo de la petición. Quedan fuera las peticiones de los empleados y los avisos de préstamos vencidos.",
+    "requirements": [
+      {
+        "id": "RQ.001",
+        "title": "Dar de alta un equipo con su nombre",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.002",
+        "title": "Rechazar el alta de un equipo sin nombre o con un nombre que ya existe, sin distinguir mayúsculas ni espacios al principio o al final",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.003",
+        "title": "Ver todos los equipos y, de los prestados, a quién y hasta cuándo",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.004",
+        "title": "Apuntar el préstamo de un equipo con la persona y la fecha de devolución",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.005",
+        "title": "Rechazar un préstamo sin persona o sin fecha, con una fecha que no existe, de un equipo que no existe o de uno ya prestado; una fecha pasada se acepta",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.006",
+        "title": "Apuntar la devolución de un equipo prestado",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.007",
+        "title": "Rechazar la devolución de un equipo que no existe o que no está prestado",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.008",
+        "title": "Ofrecer al inventario de IT la API del anexo para dar de alta, ver, prestar y devolver equipos",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.009",
+        "title": "Todas las rutas de la API exigen haber iniciado sesión; sin un token válido responden 401 con «Inicia sesión con Google.»",
+        "type": "No funcional: seguridad",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.010",
+        "title": "Vale el token de identidad de Google con el correo verificado y emitido para el cliente OAuth de la aplicación, de una persona o de una cuenta de servicio",
+        "type": "No funcional: seguridad",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.011",
+        "title": "La API es exactamente la del anexo, con sus rutas, campos, códigos y mensajes de error",
+        "type": "No funcional: compatibilidad",
+        "source": "peticion.md"
+      }
+    ],
+    "decisions": [],
+    "delivery": {
+      "mode": "manual"
+    },
+    "conventions": {
+      "areas": {
+        "ACC": "Acceso y conexión",
+        "EQU": "Equipos de la oficina",
+        "PRE": "Préstamos y devoluciones"
+      }
+    }
+  },
+  "epics": [
+    {
+      "id": "EP-01",
+      "title": "Acceso y conexión del inventario",
+      "description": "El equipo de IT entra en la aplicación con su cuenta de Google de la empresa y el inventario de IT se conecta a la API con una cuenta de servicio. Sin una sesión válida no se ve ni se cambia ningún dato. Por ahora no se limita el acceso a las cuentas de IT."
+    },
+    {
+      "id": "EP-02",
+      "title": "Equipos de la oficina",
+      "description": "El equipo de IT da de alta los equipos de la oficina y los ve todos en una lista. Cada equipo aparece una sola vez, con un nombre que no se repite. Los préstamos y las devoluciones van en la épica «Préstamos y devoluciones»."
+    },
+    {
+      "id": "EP-03",
+      "title": "Préstamos y devoluciones",
+      "description": "El equipo de IT apunta a quién presta cada equipo, hasta cuándo y cuándo se lo devuelven. Así sabe en todo momento quién tiene cada equipo. Quedan fuera las peticiones de los empleados y los avisos de préstamos vencidos."
+    }
+  ],
+  "stories": [
+    {
+      "id": "HU-ACC-01",
+      "kind": "story",
+      "epic": "EP-01",
+      "title": "Entrar con la cuenta de Google",
+      "requirements": [
+        "RQ.010"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "entrar en la aplicación con mi cuenta de Google de la empresa",
+      "benefit": "trabajar con los préstamos sin recordar otra contraseña",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT sin sesión iniciada, con la cuenta de Google «it@example.com» y el correo verificado",
+          "when": "inicia sesión con Google",
+          "then": "ve la pantalla de los equipos de la oficina"
+        },
+        {
+          "type": "negative",
+          "given": "una persona sin sesión iniciada",
+          "when": "abre la aplicación en el navegador",
+          "then": "ve la opción de iniciar sesión con Google y no ve ningún equipo"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "L",
+        "hours": 8
+      },
+      "storyPoints": 5,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [],
+      "externalDependencies": [
+        "Cliente OAuth de Google de la aplicación"
+      ],
+      "context": "Cubre el inicio de sesión de las personas de RQ.010 (peticion.md). Solo el equipo de IT usa la aplicación y entra con su cuenta de Google de la empresa.",
+      "notes": "El anexo dice que por ahora no hace falta limitar el acceso a las cuentas de IT. Sigue abierta la pregunta de si puede entrar una cuenta de Google de fuera de la empresa.",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: dependencias externas sin plan confirmado: Cliente OAuth de Google de la aplicación · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-ACC-02",
+      "kind": "story",
+      "epic": "EP-01",
+      "title": "Conectar el inventario de IT a la API",
+      "requirements": [
+        "RQ.008",
+        "RQ.010",
+        "RQ.011"
+      ],
+      "role": "inventario de IT",
+      "goal": "usar la API del anexo con una cuenta de servicio",
+      "benefit": "tener los mismos datos que la aplicación sin que nadie los copie a mano",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el inventario de IT con el token de su cuenta de servicio y el equipo «Portátil 07», que un miembro del equipo de IT prestó desde la pantalla a «Ana Pérez» hasta el 20/11/2099",
+          "when": "envía `GET /api/equipos`",
+          "then": "recibe 200 con una lista en la que «Portátil 07» tiene `prestado: true`, `persona` «Ana Pérez» y `devolucion` «2099-11-20»"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con el token de su cuenta de servicio y el equipo «Portátil 07» sin prestar",
+          "when": "envía `POST /api/equipos/{id}/prestamo` con el `id` de «Portátil 07» y `{\"persona\": \"Ana Pérez\", \"devolucion\": \"2099-11-20\"}`",
+          "then": "recibe 201 y el equipo de IT ve «Portátil 07» como prestado en la lista de la aplicación"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con el token de su cuenta de servicio y el equipo «Portátil 07» prestado a «Ana Pérez»",
+          "when": "envía `POST /api/equipos/{id}/devolucion` con el `id` de «Portátil 07»",
+          "then": "recibe 200 y el equipo de IT ve «Portátil 07» como equipo sin prestar en la lista de la aplicación"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con el token de su cuenta de servicio y ningún equipo llamado «Proyector sala 2»",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \"Proyector sala 2\"}`",
+          "then": "recibe 201 y el equipo de IT ve «Proyector sala 2» en la lista de la aplicación"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token de su cuenta de servicio que caducó hace una hora",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \"Portátil 08\"}`",
+          "then": "recibe 401 con `{\"error\": \"Inicia sesión con Google.\"}` y «Portátil 08» no se guarda"
+        }
+      ],
+      "priority": "should",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-ACC-03",
+        "HU-EQU-01",
+        "HU-PRE-01",
+        "HU-PRE-02",
+        "HU-PRE-03"
+      ],
+      "blockedByReasons": {
+        "HU-ACC-03": "La cuenta de servicio usa la misma comprobación del token.",
+        "HU-EQU-01": "El inventario usa la ruta de alta.",
+        "HU-PRE-01": "El inventario usa la ruta de préstamo.",
+        "HU-PRE-02": "El inventario usa la ruta de devolución.",
+        "HU-PRE-03": "El inventario consulta la lista con los datos de cada préstamo."
+      },
+      "externalDependencies": [
+        "Cuenta de servicio del inventario de IT"
+      ],
+      "context": "Cubre RQ.008, RQ.010 y RQ.011 (peticion.md). El anexo fija la API porque el inventario de IT se conecta a ella. Las reglas y los errores de cada operación están en su historia.",
+      "notes": "Al cliente le preocupa que el inventario deje de funcionar si la API cambia.",
+      "definitionOfDone": "Criterios de aceptación probados.\nLas cuatro operaciones coinciden con el anexo en rutas, campos, códigos y mensajes.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: dependencias externas sin plan confirmado: Cuenta de servicio del inventario de IT; depende de HU-ACC-03, HU-EQU-01, HU-PRE-01, HU-PRE-02, HU-PRE-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-ACC-03",
+      "kind": "story",
+      "epic": "EP-01",
+      "title": "Rechazar peticiones sin una sesión válida",
+      "requirements": [
+        "RQ.009",
+        "RQ.010"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "que la API rechace las peticiones sin una sesión válida de Google",
+      "benefit": "evitar que alguien sin identificar vea o cambie los préstamos",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "una petición con un token de identidad de Google de «it@example.com», con el correo verificado y emitido para el cliente OAuth de la aplicación",
+          "when": "llega a `GET /api/equipos`",
+          "then": "la respuesta es 200 con la lista de equipos"
+        },
+        {
+          "type": "negative",
+          "given": "una petición sin token de identidad",
+          "when": "llega a `GET /api/equipos`",
+          "then": "la respuesta es 401 con `{\"error\": \"Inicia sesión con Google.\"}`"
+        },
+        {
+          "type": "negative",
+          "given": "una petición con un token de identidad de Google emitido para otro cliente OAuth",
+          "when": "llega a `GET /api/equipos`",
+          "then": "la respuesta es 401 con `{\"error\": \"Inicia sesión con Google.\"}`"
+        },
+        {
+          "type": "negative",
+          "given": "una petición con un token de identidad de Google cuyo correo «it@example.com» no está verificado",
+          "when": "llega a `GET /api/equipos`",
+          "then": "la respuesta es 401 con `{\"error\": \"Inicia sesión con Google.\"}`"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [],
+      "externalDependencies": [
+        "Cliente OAuth de Google de la aplicación"
+      ],
+      "context": "Cubre RQ.009 y la comprobación del token de RQ.010 (peticion.md). Todas las rutas de la API exigen haber iniciado sesión.",
+      "notes": "El anexo dice que por ahora no hace falta limitar el acceso a las cuentas de IT. Sigue abierta la pregunta de si puede entrar una cuenta de Google de fuera de la empresa.",
+      "definitionOfDone": "Criterios de aceptación probados.\nLas cuatro rutas del anexo responden 401 sin un token válido.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: dependencias externas sin plan confirmado: Cliente OAuth de Google de la aplicación · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-EQU-01",
+      "kind": "story",
+      "epic": "EP-02",
+      "title": "Dar de alta un equipo",
+      "requirements": [
+        "RQ.001",
+        "RQ.002",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "dar de alta un equipo con su nombre",
+      "benefit": "que ningún equipo de la oficina quede sin controlar ni aparezca dos veces",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT con sesión iniciada y ningún equipo llamado «Portátil 07»",
+          "when": "da de alta «Portátil 07» desde la pantalla",
+          "then": "ve «Portátil 07» en la pantalla como equipo sin prestar"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y ningún equipo llamado «Portátil 07»",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \"Portátil 07\"}`",
+          "then": "la respuesta es 201 con un `id`, `nombre` «Portátil 07» y `prestado: false`"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \"\"}`",
+          "then": "la respuesta es 400 con `{\"error\": \"Falta el nombre del equipo\"}` y no se guarda ningún equipo"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido",
+          "when": "envía `POST /api/equipos` con `{}`",
+          "then": "la respuesta es 400 con `{\"error\": \"Falta el nombre del equipo\"}` y no se guarda ningún equipo"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» ya dado de alta",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \" portátil 07 \"}`",
+          "then": "la respuesta es 409 con `{\"error\": \"Ya hay un equipo con ese nombre\"}` y sigue habiendo un solo «Portátil 07»"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con sesión iniciada y el equipo «Portátil 07» ya dado de alta",
+          "when": "da de alta «Portátil 07» desde la pantalla",
+          "then": "ve «Ya hay un equipo con ese nombre» y no se guarda otro equipo"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con sesión iniciada y el nombre vacío en la pantalla de alta",
+          "when": "confirma el alta",
+          "then": "ve «Falta el nombre del equipo» y no se guarda ningún equipo"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-ACC-01",
+        "HU-ACC-03"
+      ],
+      "blockedByReasons": {
+        "HU-ACC-01": "Dar de alta un equipo desde la pantalla exige haber iniciado sesión.",
+        "HU-ACC-03": "La ruta de alta exige un token válido."
+      },
+      "context": "Cubre RQ.001 y RQ.002 y la parte de RQ.011 sobre el alta (peticion.md). Dos nombres son el mismo si solo se diferencian en mayúsculas o en espacios al principio o al final.",
+      "notes": "Sigue abierta la pregunta de si hay que poder cambiar el nombre de un equipo o darlo de baja. Los criterios no dependen de ella.",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-ACC-01, HU-ACC-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-EQU-02",
+      "kind": "story",
+      "epic": "EP-02",
+      "title": "Ver los equipos de la oficina",
+      "requirements": [
+        "RQ.003",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "ver la lista de todos los equipos de la oficina",
+      "benefit": "saber qué puedo prestar sin consultar la hoja de cálculo",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT con sesión iniciada y los equipos «Portátil 07» y «Proyector sala 2» sin prestar",
+          "when": "abre la lista de equipos",
+          "then": "ve «Portátil 07» y «Proyector sala 2», los dos como equipos sin prestar"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía `GET /api/equipos`",
+          "then": "la respuesta es 200 con una lista en la que «Portátil 07» tiene `id`, `nombre` y `prestado: false`, sin `persona` ni `devolucion`"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con sesión iniciada y ningún equipo dado de alta",
+          "when": "abre la lista de equipos",
+          "then": "ve la lista sin ningún equipo y la opción de dar de alta uno"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-EQU-01"
+      ],
+      "blockedByReasons": {
+        "HU-EQU-01": "La lista muestra los equipos dados de alta."
+      },
+      "context": "Cubre la lista de RQ.003 y la parte de RQ.011 sobre la consulta (peticion.md). La persona y la fecha de los equipos prestados llegan con HU-PRE-03 Ver quién tiene cada equipo.",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-EQU-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-PRE-01",
+      "kind": "story",
+      "epic": "EP-03",
+      "title": "Apuntar un préstamo",
+      "requirements": [
+        "RQ.004",
+        "RQ.005",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "apuntar el préstamo de un equipo con la persona y la fecha de devolución",
+      "benefit": "saber a quién reclamarlo y no ofrecer un equipo que no está libre",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT con sesión iniciada y el equipo «Portátil 07» sin prestar",
+          "when": "apunta desde la pantalla el préstamo de «Portátil 07» a «Ana Pérez» hasta el 20/11/2099",
+          "then": "ve en la lista «Portátil 07» como prestado"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía `POST /api/equipos/{id}/prestamo` con el `id` de «Portátil 07» y `{\"persona\": \"Ana Pérez\", \"devolucion\": \"2099-11-20\"}`",
+          "then": "la respuesta es 201 con `id`, `nombre` «Portátil 07», `prestado: true`, `persona` «Ana Pérez» y `devolucion` «2099-11-20»"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía su préstamo con `{\"persona\": \"Ana Pérez\", \"devolucion\": \"2020-01-15\"}`, una fecha pasada",
+          "then": "la respuesta es 201 con `prestado: true` y `devolucion` «2020-01-15»"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con la lista abierta, en la que «Portátil 07» aparece sin prestar aunque otra persona acaba de prestarlo a «Ana Pérez»",
+          "when": "apunta el préstamo de «Portátil 07» a «Luis Gil» hasta el 01/12/2099",
+          "then": "ve «El equipo ya está prestado» y «Portátil 07» sigue prestado a «Ana Pérez»"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» prestado a «Ana Pérez» hasta «2099-11-20»",
+          "when": "envía su préstamo con `{\"persona\": \"Luis Gil\", \"devolucion\": \"2099-12-01\"}`",
+          "then": "la respuesta es 409 con `{\"error\": \"El equipo ya está prestado\"}` y «Portátil 07» sigue prestado a «Ana Pérez» hasta «2099-11-20»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-EQU-02"
+      ],
+      "blockedByReasons": {
+        "HU-EQU-02": "El préstamo se apunta sobre un equipo de la lista."
+      },
+      "context": "Cubre RQ.004, la fecha pasada y el equipo ya prestado de RQ.005 y la parte de RQ.011 sobre el préstamo (peticion.md). Una fecha pasada se acepta porque IT a veces apunta los préstamos con retraso. Los datos incorrectos van en HU-PRE-04 Rechazar un préstamo con datos incorrectos.",
+      "notes": "Riesgo: IT deja de usar la aplicación si apuntar un préstamo cuesta más de un minuto. [SUPUESTO] No se muestra un historial de préstamos pasados.",
+      "definitionOfDone": "Criterios de aceptación probados.\nApuntar un préstamo desde la pantalla cuesta como máximo un minuto.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-EQU-02, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-PRE-02",
+      "kind": "story",
+      "epic": "EP-03",
+      "title": "Apuntar una devolución",
+      "requirements": [
+        "RQ.006",
+        "RQ.007",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "apuntar la devolución de un equipo prestado",
+      "benefit": "poder prestarlo a otra persona y no reclamarlo a quien ya lo devolvió",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT con sesión iniciada y el equipo «Portátil 07» prestado a «Ana Pérez» hasta el 20/11/2099",
+          "when": "apunta desde la pantalla la devolución de «Portátil 07»",
+          "then": "ve en la lista «Portátil 07» como equipo sin prestar, sin persona ni fecha de devolución"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» prestado a «Ana Pérez»",
+          "when": "envía `POST /api/equipos/{id}/devolucion` con el `id` de «Portátil 07»",
+          "then": "la respuesta es 200 con `id`, `nombre` «Portátil 07» y `prestado: false`"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía `POST /api/equipos/{id}/devolucion` con el `id` de «Portátil 07»",
+          "then": "la respuesta es 409 con `{\"error\": \"El equipo no está prestado\"}` y «Portátil 07» sigue sin prestar"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y ningún equipo con el `id` «no-existe»",
+          "when": "envía `POST /api/equipos/no-existe/devolucion`",
+          "then": "la respuesta es 404 con `{\"error\": \"No existe el equipo\"}`"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con la lista abierta, en la que «Portátil 07» aparece prestado aunque otra persona acaba de apuntar su devolución",
+          "when": "apunta la devolución de «Portátil 07»",
+          "then": "ve «El equipo no está prestado» y «Portátil 07» sigue sin prestar"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-PRE-01"
+      ],
+      "blockedByReasons": {
+        "HU-PRE-01": "Solo se devuelve un equipo prestado."
+      },
+      "context": "Cubre RQ.006 y RQ.007 y la parte de RQ.011 sobre la devolución (peticion.md).",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-PRE-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-PRE-03",
+      "kind": "story",
+      "epic": "EP-03",
+      "title": "Ver quién tiene cada equipo",
+      "requirements": [
+        "RQ.003",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "ver a quién está prestado cada equipo y hasta cuándo",
+      "benefit": "reclamarlo a la persona correcta antes de que se pierda",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT con sesión iniciada y el equipo «Portátil 07» prestado a «Ana Pérez» hasta el 20/11/2099",
+          "when": "abre la lista de equipos",
+          "then": "ve «Portátil 07» como prestado a «Ana Pérez» hasta el 20/11/2099"
+        },
+        {
+          "type": "positive",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» prestado a «Ana Pérez» hasta «2099-11-20»",
+          "when": "envía `GET /api/equipos`",
+          "then": "la respuesta es 200 con una lista en la que «Portátil 07» tiene `prestado: true`, `persona` «Ana Pérez» y `devolucion` «2099-11-20»"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con sesión iniciada, el equipo «Portátil 07» prestado a «Ana Pérez» y el equipo «Proyector sala 2» sin prestar",
+          "when": "abre la lista de equipos",
+          "then": "ve «Proyector sala 2» como equipo sin prestar, sin persona ni fecha de devolución"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "S",
+        "hours": 2
+      },
+      "storyPoints": 2,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-PRE-01"
+      ],
+      "blockedByReasons": {
+        "HU-PRE-01": "La persona y la fecha salen de un préstamo apuntado."
+      },
+      "context": "Cubre los datos del préstamo de RQ.003 y la parte de RQ.011 sobre la consulta (peticion.md). Hoy no se sabe qué equipos están prestados ni a quién.",
+      "notes": "Sigue abierta la pregunta de si la lista debe destacar los préstamos con la fecha de devolución pasada.",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-PRE-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-PRE-04",
+      "kind": "story",
+      "epic": "EP-03",
+      "title": "Rechazar un préstamo con datos incorrectos",
+      "requirements": [
+        "RQ.005",
+        "RQ.011"
+      ],
+      "role": "miembro del equipo de IT",
+      "goal": "saber qué dato falta o está mal al apuntar un préstamo",
+      "benefit": "corregirlo en el momento y que todos los préstamos tengan persona y fecha",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un miembro del equipo de IT que ve «Faltan la persona o la fecha de devolución» al prestar «Portátil 07» y completa la persona con «Ana Pérez» y la fecha con el 20/11/2099",
+          "when": "confirma el préstamo",
+          "then": "ve en la lista «Portátil 07» como prestado"
+        },
+        {
+          "type": "negative",
+          "given": "un miembro del equipo de IT con el préstamo de «Portátil 07» a medias, con la fecha 20/11/2099 y la persona vacía",
+          "when": "confirma el préstamo",
+          "then": "ve «Faltan la persona o la fecha de devolución» y «Portátil 07» sigue sin prestar"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía su préstamo con `{\"devolucion\": \"2099-11-20\"}`, sin persona",
+          "then": "la respuesta es 400 con `{\"error\": \"Faltan la persona o la fecha de devolución\"}` y «Portátil 07» sigue sin prestar"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía su préstamo con `{\"persona\": \"Ana Pérez\"}`, sin fecha de devolución",
+          "then": "la respuesta es 400 con `{\"error\": \"Faltan la persona o la fecha de devolución\"}` y «Portátil 07» sigue sin prestar"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y el equipo «Portátil 07» sin prestar",
+          "when": "envía su préstamo con `{\"persona\": \"Ana Pérez\", \"devolucion\": \"2026-02-30\"}`",
+          "then": "la respuesta es 400 con `{\"error\": \"La fecha de devolución no es válida\"}` y «Portátil 07» sigue sin prestar"
+        },
+        {
+          "type": "negative",
+          "given": "el inventario de IT con un token válido y ningún equipo con el `id` «no-existe»",
+          "when": "envía `POST /api/equipos/no-existe/prestamo` con `{\"persona\": \"Ana Pérez\", \"devolucion\": \"2099-11-20\"}`",
+          "then": "la respuesta es 404 con `{\"error\": \"No existe el equipo\"}`"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-PRE-01"
+      ],
+      "blockedByReasons": {
+        "HU-PRE-01": "Las comprobaciones se hacen al apuntar un préstamo."
+      },
+      "context": "Cubre los datos que faltan, la fecha que no existe y el equipo que no existe de RQ.005, y la parte de RQ.011 sobre esos errores (peticion.md).",
+      "definitionOfDone": "Criterios de aceptación probados.\nTextos revisados en español de España.\nFunciona en el navegador.",
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-PRE-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "TA-001",
+      "story": "HU-ACC-03",
+      "title": "Comprobación del token de identidad de Google en todas las rutas",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-002",
+      "story": "HU-ACC-01",
+      "title": "Inicio de sesión con Google en el navegador",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-003",
+      "story": "HU-ACC-01",
+      "title": "Pruebas del inicio de sesión en el navegador",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-004",
+      "story": "HU-ACC-02",
+      "title": "Acceso a la API con una cuenta de servicio",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-005",
+      "story": "HU-ACC-02",
+      "title": "Pruebas de las cuatro operaciones contra el anexo",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-006",
+      "story": "HU-EQU-01",
+      "title": "Registro de equipos con nombre único",
+      "discipline": "data",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-007",
+      "story": "HU-EQU-01",
+      "title": "Ruta de alta de equipos con sus errores",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-008",
+      "story": "HU-EQU-01",
+      "title": "Formulario de alta de un equipo",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-009",
+      "story": "HU-EQU-01",
+      "title": "Pruebas del alta y de los nombres repetidos",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-010",
+      "story": "HU-EQU-02",
+      "title": "Ruta de consulta de los equipos",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-011",
+      "story": "HU-EQU-02",
+      "title": "Pantalla con la lista de equipos",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-012",
+      "story": "HU-EQU-02",
+      "title": "Pruebas de la lista con equipos y vacía",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-013",
+      "story": "HU-PRE-01",
+      "title": "Persona y fecha de devolución en el registro del equipo",
+      "discipline": "data",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-014",
+      "story": "HU-PRE-01",
+      "title": "Ruta de préstamo con el rechazo del equipo ya prestado",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-015",
+      "story": "HU-PRE-01",
+      "title": "Formulario de préstamo desde la lista",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-016",
+      "story": "HU-PRE-01",
+      "title": "Pruebas del préstamo y del tiempo que cuesta apuntarlo",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-017",
+      "story": "HU-PRE-02",
+      "title": "Ruta de devolución con sus errores",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-018",
+      "story": "HU-PRE-02",
+      "title": "Acción de devolución en la lista de equipos",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-019",
+      "story": "HU-PRE-02",
+      "title": "Pruebas de la devolución y de sus errores",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-020",
+      "story": "HU-ACC-03",
+      "title": "Pruebas de las cuatro rutas con y sin token válido",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-021",
+      "story": "HU-PRE-03",
+      "title": "Persona y fecha de devolución en la consulta de equipos",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-022",
+      "story": "HU-PRE-03",
+      "title": "Persona y fecha de devolución en la lista",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-023",
+      "story": "HU-PRE-03",
+      "title": "Pruebas de la lista con equipos prestados y sin prestar",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-024",
+      "story": "HU-PRE-04",
+      "title": "Validación de los datos del préstamo",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-025",
+      "story": "HU-PRE-04",
+      "title": "Mensajes de error en el formulario de préstamo",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-026",
+      "story": "HU-PRE-04",
+      "title": "Pruebas de los datos que faltan y de las fechas que no existen",
+      "discipline": "qa",
+      "assignee": "P-01"
+    }
+  ],
+  "team": [
+    {
+      "id": "P-01",
+      "name": "José Luis Calvo",
+      "role": "Desarrollo",
+      "dedication": 1,
+      "usesAiAgent": true
+    }
+  ],
+  "sprints": [
+    {
+      "id": "SP-01",
+      "name": "Sprint 1",
+      "goal": "Que IT apunte préstamos y devoluciones en la aplicación, vea quién tiene cada equipo y el inventario use la misma API.",
+      "start": "2026-12-21",
+      "end": "2027-01-01",
+      "capacityHours": 56
+    }
+  ],
+  "assumptions": [
+    "[SUPUESTO] Las pantallas ofrecen las mismas operaciones que la API: alta, lista, préstamo y devolución — la petición describe lo mismo para IT, pero no detalla las pantallas.",
+    "[SUPUESTO] Las pantallas aplican las mismas reglas y muestran los mismos mensajes de error que la API — la petición solo los fija para la API.",
+    "[SUPUESTO] No se muestra un historial de préstamos pasados — la petición y el anexo solo hablan del estado actual.",
+    "[SUPUESTO] El minuto por préstamo se mide en las pantallas, no en la API — la preocupación es que IT deje de usar la aplicación.",
+    "[SUPUESTO] ¿Puede entrar cualquier cuenta de Google con el correo verificado o solo las de la empresa?: solo las personas de la empresa, sin limitarlo a IT, y las cuentas de servicio autorizadas (lib/auth.ts: el cliente OAuth de la aplicación es de audiencia interna).",
+    "[SUPUESTO] ¿Hace falta ver el historial de préstamos de un equipo o basta con el estado actual?: basta con el estado actual (intent.md: el anexo solo devuelve el préstamo actual de cada equipo).",
+    "[SUPUESTO] ¿Se tiene que poder cambiar el nombre de un equipo o darlo de baja?: no en esta entrega (supuesto razonable: la petición no lo pide y la API del anexo, que es exacta, no tiene esas operaciones).",
+    "[SUPUESTO] ¿Debe la lista destacar los préstamos con la fecha de devolución pasada, aunque no haya avisos?: no, se ve la fecha sin destacarla (supuesto razonable: la petición solo pide ver hasta cuándo y deja fuera los avisos).",
+    "[SUPUESTO] ¿Un nombre de equipo formado solo por espacios se trata como vacío, con el error «Falta el nombre del equipo»?: sí (supuesto razonable: el anexo no tiene en cuenta los espacios al principio o al final del nombre).",
+    "[SUPUESTO] ¿Hay una longitud máxima para el nombre del equipo y el de la persona?: no (supuesto razonable: el anexo no define ningún error por longitud).",
+    "[SUPUESTO] Duración del sprint: 10 días laborables; el equipo no ha dado la suya.",
+    "[SUPUESTO] Inicio del sprint: lunes 21 de diciembre de 2026, sin descontar festivos; el equipo no ha dado la fecha.",
+    "[SUPUESTO] Jornada de 8 horas al día; el equipo no ha dado la suya.",
+    "[SUPUESTO] Factor de foco 0,7; el equipo no ha dado el suyo.",
+    "[SUPUESTO] Modalidad de desarrollo: solo trabajo manual; el equipo no ha dicho si usará IA."
+  ],
+  "openQuestions": [
+    "[media] ¿Cómo se comprueba que no se pierde ningún equipo y cuántos equipos hay hoy?",
+    "[media] ¿Hay que pasar a la aplicación los datos de la hoja de cálculo actual?",
+    "[media] ¿Se añaden los habilitadores transversales de la plantilla (Sprint 0, rendimiento, pentesting, UAT y despliegue)?"
+  ],
+  "providers": {
+    "local": {
+      "exportedAt": "2026-12-17T19:00:32Z",
+      "files": [
+        ".diverger/prestamo-de-equipos-de-it/backlog.md",
+        ".diverger/prestamo-de-equipos-de-it/backlog.xlsx"
+      ],
+      "stories": [
+        "HU-ACC-01",
+        "HU-ACC-02",
+        "HU-ACC-03",
+        "HU-EQU-01",
+        "HU-EQU-02",
+        "HU-PRE-01",
+        "HU-PRE-02",
+        "HU-PRE-03",
+        "HU-PRE-04"
+      ]
+    }
+  }
+}

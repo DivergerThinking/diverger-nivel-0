@@ -1,0 +1,93 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Equipos",
+    "version": "1.0.0",
+    "description": "Alta de los equipos de la oficina. Copia la API fijada por el cliente."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "google": [] }],
+  "paths": {
+    "/api/equipos": {
+      "post": {
+        "operationId": "equipos.crearEquipo",
+        "summary": "Dar de alta un equipo",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NuevoEquipo" },
+              "example": { "nombre": "Portátil 07" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Equipo dado de alta",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EquipoCreado" } }
+            }
+          },
+          "400": {
+            "description": "El nombre falta o está vacío",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Falta el nombre del equipo" }
+              }
+            }
+          },
+          "401": {
+            "description": "Falta un token válido",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Inicia sesión con Google." }
+              }
+            }
+          },
+          "409": {
+            "description": "El nombre ya está en uso, sin distinguir mayúsculas ni espacios al principio o al final",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Ya hay un equipo con ese nombre" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "google": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token de identidad de Google, con el correo verificado, emitido para el cliente OAuth de la aplicación, de una persona o de una cuenta de servicio"
+      }
+    },
+    "schemas": {
+      "NuevoEquipo": {
+        "type": "object",
+        "required": ["nombre"],
+        "properties": { "nombre": { "type": "string" } }
+      },
+      "EquipoCreado": {
+        "type": "object",
+        "required": ["id", "nombre", "prestado"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "prestado": { "type": "boolean", "const": false }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
+    }
+  }
+}

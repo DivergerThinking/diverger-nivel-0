@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-PRE-04-prestamos",
+  "title": "Préstamos: rechazar un préstamo con datos incorrectos (HU-PRE-04)",
+  "status": "pending",
+  "story": "HU-PRE-04",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "screens": [
+    { "id": "prestamos-equipos", "operations": ["prestamos.listarEquipos", "prestamos.prestarEquipo"] }
+  ],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-PRE-03-prestamos", "HU-PRE-01-prestamos"]
+}
