@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-ACC-02-equipos",
   "title": "Equipos: dar de alta y consultar equipos desde el inventario (HU-ACC-02)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-ACC-02",
   "context": "equipos",
   "modules": ["src/equipos"],
