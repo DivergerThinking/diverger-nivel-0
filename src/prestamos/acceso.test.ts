@@ -143,6 +143,56 @@ describe("ver la lista de equipos en staging (HU-EQU-02, P-06)", () => {
   });
 });
 
+describe("apuntar un préstamo en staging (HU-PRE-01, P-08)", () => {
+  let app: FastifyInstance;
+  let id: string;
+
+  beforeEach(async () => {
+    // Como en Cloud Run: sin CUENTAS_INVENTARIO ni GOOGLE_CLOUD_PROJECT, el proyecto sale del servidor de metadatos.
+    vi.stubEnv("CUENTAS_INVENTARIO", "");
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
+    vi.stubGlobal("fetch", vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response("diverger-exp-harness"))));
+    const almacen = almacenEnMemoria();
+    ({ id } = await crearEquipo(almacen, "Portátil 07"));
+    const googleClientId = "cliente-de-la-aplicacion";
+    app = await crearServidor({ googleClientId, verificarToken: verificadorGoogle(googleClientId), almacen, contextos: [rutas] });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const conToken = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("la cuenta de validación ve «Portátil 07» libre, lo presta a «Ana Pérez» hasta el 2099-11-20 y lo ve como prestado", async () => {
+    const antes = await app.inject({ method: "GET", url: "/api/equipos", headers: conToken("token-validacion-staging") });
+    expect([antes.statusCode, antes.json()]).toEqual([200, [{ id, nombre: "Portátil 07", prestado: false }]]);
+    const prestamo = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/prestamo`,
+      headers: conToken("token-validacion-staging"),
+      payload: { persona: "Ana Pérez", devolucion: "2099-11-20" },
+    });
+    expect(prestamo.statusCode).toBe(201);
+    const despues = await app.inject({ method: "GET", url: "/api/equipos", headers: conToken("token-validacion-staging") });
+    expect(despues.json()).toEqual([{ id, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]);
+  });
+
+  it("la cuenta de servicio de otro proyecto no puede prestar: recibe «Inicia sesión con Google.» y el equipo sigue libre", async () => {
+    const prestamo = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/prestamo`,
+      headers: conToken("token-ajeno"),
+      payload: { persona: "Ana Pérez", devolucion: "2099-11-20" },
+    });
+    expect([prestamo.statusCode, prestamo.json()]).toEqual([401, { error: "Inicia sesión con Google." }]);
+    const lista = await app.inject({ method: "GET", url: "/api/equipos", headers: conToken("token-it") });
+    expect(lista.json()).toEqual([{ id, nombre: "Portátil 07", prestado: false }]);
+  });
+});
+
 describe("ver los equipos prestados (HU-PRE-02)", () => {
   let app: FastifyInstance;
   let id: string;

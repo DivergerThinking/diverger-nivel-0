@@ -188,6 +188,23 @@ describe("pantalla Equipos: apuntar un préstamo (HU-PRE-01)", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it("con la sesión de la cuenta de validación presta «Portátil 07» a «Ana Pérez» hasta el 20/11/2099 y lo ve como prestado (P-08)", async () => {
+    const cuenta: Sesion = { token: "token-de-validacion", persona: { email: "diverger-validacion@diverger-exp-harness.iam.gserviceaccount.com", nombre: "Validación" } };
+    const fetch = simularPrestamo([[LIBRE], [prestadoA("Ana Pérez", "2099-11-20")]], () => respuesta(prestadoA("Ana Pérez", "2099-11-20"), 201));
+    render(<Equipos sesion={cuenta} />);
+    expect(within(await filaDe("Portátil 07")).getByText("Libre")).toBeTruthy();
+    await apuntarPrestamo("Ana Pérez", "2099-11-20");
+    expect(await screen.findByText("Prestado")).toBeTruthy();
+    const fila = await filaDe("Portátil 07");
+    expect(within(fila).getByText("Ana Pérez")).toBeTruthy();
+    expect(within(fila).getByText("20/11/2099")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fetch.mock.calls.find(([, o]) => o.method === "POST")?.[1].headers).toEqual({
+      authorization: "Bearer token-de-validacion",
+      "content-type": "application/json",
+    });
+  });
+
   it("con la fecha pasada 15/01/2026 envía esa fecha y enseña «Portátil 07» como prestado", async () => {
     const fetch = simularPrestamo([[LIBRE], [prestadoA("Ana Pérez", "2026-01-15")]], () => respuesta(prestadoA("Ana Pérez", "2026-01-15"), 201));
     render(<Equipos sesion={SESION} />);
