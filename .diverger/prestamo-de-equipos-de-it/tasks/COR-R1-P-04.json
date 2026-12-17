@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "COR-R1-P-04",
+  "title": "Corrección de P-04 (ronda 1): Entrar con la cuenta de Google",
+  "status": "pending",
+  "story": "HU-ACC-01",
+  "context": "prestamos",
+  "modules": [
+    "src/prestamos",
+    "web/prestamos"
+  ],
+  "dependsOn": [],
+  "contracts": [
+    "spec/contextos/prestamos/api.openapi.json"
+  ],
+  "screens": [
+    {
+      "id": "prestamos-equipos",
+      "operations": [
+        "prestamos.listarEquipos"
+      ]
+    }
+  ],
+  "correction": {
+    "check": "P-04",
+    "round": 1,
+    "screen": "Equipos",
+    "account": "cualquier persona con la sesión iniciada, sin ninguna comprobación: así es la pantalla que se abre al entrar. Sin sesión, la aplicación enseña «Inicia sesión con Google.» y ningún equipo",
+    "does": "En «Equipos»: una persona del equipo de IT sin sesión iniciada, con la cuenta de Google «it@example.com» y el correo verificado; inicia sesión con Google",
+    "sees": "ve la pantalla de equipos con su sesión iniciada como «it@example.com»",
+    "cause": "aplicacion-hace-otra-cosa",
+    "explanation": "La pantalla «prestamos-equipos» tiene la Tabla con data-operacion=\"prestamos.listarEquipos\", pero solo la pinta si GET /api/equipos responde bien. La API responde 401 a la cuenta de servicio de validación, que tiene la sesión válida, y la pantalla solo enseña el error.",
+    "evidence": {
+      "captura": "P-04.png: pantalla «Equipos» con «Sesión iniciada como diverger-validacion@…gserviceaccount.com» y el aviso «Inicia sesión con Google.»; no hay tabla ni formulario.",
+      "pantallas": "spec/contextos/prestamos/pantallas.md:6 y :9: la ve cualquier persona con la sesión iniciada y enseña la lista de equipos; spec/contextos/prestamos/contexto.md:22: sesión válida de una persona o de una cuenta de servicio.",
+      "codigo": "web/prestamos/Equipos.tsx:123: la Tabla con operacion=\"prestamos.listarEquipos\" solo se pinta si hay lista; src/prestamos/index.ts:30-33 y src/prestamos/cuentas.ts:23-26: 401 a las cuentas de servicio que no están en CUENTAS_INVENTARIO."
+    },
+    "change": "Quitar de src/prestamos/index.ts el filtro de cuentaAutorizada/CUENTAS_INVENTARIO para que GET /api/equipos acepte cualquier sesión válida, también de una cuenta de servicio.",
+    "fixes": [
+      "HU-ACC-01-prestamos"
+    ]
+  }
+}

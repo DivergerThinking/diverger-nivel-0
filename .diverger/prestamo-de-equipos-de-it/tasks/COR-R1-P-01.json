@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "COR-R1-P-01",
+  "title": "Corrección de P-01 (ronda 1): Dar de alta un equipo",
+  "status": "pending",
+  "story": "HU-EQU-01",
+  "context": "equipos",
+  "modules": [
+    "src/equipos",
+    "web/equipos"
+  ],
+  "dependsOn": [],
+  "contracts": [
+    "spec/contextos/equipos/api.openapi.json"
+  ],
+  "screens": [
+    {
+      "id": "equipos-alta",
+      "operations": [
+        "equipos.crearEquipo",
+        "prestamos.listarEquipos"
+      ]
+    }
+  ],
+  "correction": {
+    "check": "P-01",
+    "round": 1,
+    "screen": "Alta de equipos",
+    "account": "cualquier persona con la sesión iniciada, cuando responde . No distingue ningún rol: esa espera hace que, al entrar, la aplicación abra primero la lista de equipos y no el alta",
+    "does": "En «Alta de equipos»: una persona del equipo de IT con sesión iniciada y ningún equipo llamado «Portátil 07»; da de alta el equipo «Portátil 07»",
+    "sees": "ve «Portátil 07» como equipo libre",
+    "cause": "aplicacion-hace-otra-cosa",
+    "explanation": "La pantalla «Alta de equipos» existe con su marca, pero solo sale en el menú cuando GET /api/equipos responde bien. Esa llamada devuelve 401 a la cuenta de validación porque la API de préstamos rechaza las cuentas de servicio que no están en CUENTAS_INVENTARIO, y el contrato admite cualquier sesión válida de una persona o de una cuenta de servicio.",
+    "evidence": {
+      "captura": "P-01.png: el menú solo tiene «Equipos» y no «Alta de equipos»; la pantalla «Equipos» dice «Sesión iniciada como diverger-validacion@diverger-exp-harness.iam.gserviceaccount.com» y, debajo, el aviso de error «Inicia sesión con Google.».",
+      "pantallas": "spec/contextos/equipos/pantallas.md:6: «equipos-alta» la ve cualquier persona con la sesión iniciada cuando responde prestamos.listarEquipos; spec/contextos/prestamos/contexto.md:22: se consulta con una sesión válida «de una persona o de una cuenta de servicio».",
+      "codigo": "web/equipos/index.tsx:6: visible: siPuedeLlamar(\"/api/equipos\"); src/prestamos/index.ts:30-33: responde 401 «Inicia sesión con Google.» si cuentaAutorizada() falla; src/prestamos/cuentas.ts:23-26: solo admite cuentas de servicio que estén en CUENTAS_INVENTARIO, y infra/staging.tfvars no la define."
+    },
+    "change": "Quitar de src/prestamos/index.ts el filtro de cuentaAutorizada/CUENTAS_INVENTARIO (src/prestamos/cuentas.ts) para que GET /api/equipos y las demás rutas acepten cualquier sesión válida, también de una cuenta de servicio, como pide contexto.md.",
+    "fixes": [
+      "HU-EQU-01-equipos"
+    ]
+  }
+}

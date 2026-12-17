@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "COR-R1-P-06",
+  "title": "Corrección de P-06 (ronda 1): Ver la lista de equipos",
+  "status": "pending",
+  "story": "HU-EQU-02",
+  "context": "prestamos",
+  "modules": [
+    "src/prestamos",
+    "web/prestamos"
+  ],
+  "dependsOn": [],
+  "contracts": [
+    "spec/contextos/prestamos/api.openapi.json"
+  ],
+  "screens": [
+    {
+      "id": "prestamos-equipos",
+      "operations": [
+        "prestamos.listarEquipos"
+      ]
+    }
+  ],
+  "correction": {
+    "check": "P-06",
+    "round": 1,
+    "screen": "Equipos",
+    "account": "cualquier persona con la sesión iniciada, sin ninguna comprobación: así es la pantalla que se abre al entrar. Sin sesión, la aplicación enseña «Inicia sesión con Google.» y ningún equipo",
+    "does": "En «Equipos»: una persona del equipo de IT con sesión iniciada y los equipos «Portátil 07» y «Proyector sala 2» libres; abre la lista de equipos",
+    "sees": "ve «Portátil 07» y «Proyector sala 2», los dos como libres",
+    "cause": "aplicacion-hace-otra-cosa",
+    "explanation": "Falla igual que P-04: GET /api/equipos responde 401 a la cuenta de validación por el filtro de CUENTAS_INVENTARIO, así que la pantalla no pinta la tabla de equipos.",
+    "evidence": {
+      "captura": "P-06.png: pantalla «Equipos» con el aviso «Inicia sesión con Google.» y sin lista de equipos.",
+      "pantallas": "spec/contextos/prestamos/pantallas.md:9: enseña la lista de equipos con su estado.",
+      "codigo": "web/prestamos/Equipos.tsx:123; src/prestamos/index.ts:30-33; src/prestamos/cuentas.ts:23-26."
+    },
+    "change": "Quitar de src/prestamos/index.ts el filtro de cuentaAutorizada/CUENTAS_INVENTARIO para que las rutas de préstamos acepten cualquier sesión válida.",
+    "fixes": [
+      "HU-EQU-02-prestamos"
+    ]
+  }
+}
