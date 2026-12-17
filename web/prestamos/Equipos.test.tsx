@@ -103,6 +103,38 @@ describe("pantalla Equipos", () => {
   });
 });
 
+describe("pantalla Equipos: ver los equipos prestados (HU-PRE-02)", () => {
+  it("con «Portátil 07» prestado a «Ana Pérez» hasta el 2099-11-20 lo enseña como prestado, con «Ana Pérez» y «20/11/2099»", async () => {
+    simularApi(respuesta([{ id: PORTATIL, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" }]));
+    render(<Equipos sesion={SESION} />);
+    const fila = await filaDe("Portátil 07");
+    expect(await within(fila).findByText("Prestado")).toBeTruthy();
+    expect(within(fila).getByText("Ana Pérez")).toBeTruthy();
+    expect(within(fila).getByText("20/11/2099")).toBeTruthy();
+    expect(within(fila).queryByText("2099-11-20")).toBeNull();
+  });
+
+  it("los libres no enseñan persona ni fecha de devolución", async () => {
+    simularApi(respuesta([
+      { id: PORTATIL, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+      { id: PROYECTOR, nombre: "Proyector sala 2", prestado: false },
+    ]));
+    render(<Equipos sesion={SESION} />);
+    const proyector = await filaDe("Proyector sala 2");
+    expect(await within(proyector).findByText("Libre")).toBeTruthy();
+    expect(within(proyector).queryByText("Ana Pérez")).toBeNull();
+    expect(within(proyector).queryByText("20/11/2099")).toBeNull();
+  });
+
+  it("si la API rechaza la sesión, enseña «Inicia sesión con Google.» y ni «Portátil 07» ni «Ana Pérez»", async () => {
+    simularApi(respuesta({ error: "Inicia sesión con Google." }, 401));
+    render(<Equipos sesion={SESION} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+    expect(screen.queryByText("Portátil 07")).toBeNull();
+    expect(screen.queryByText("Ana Pérez")).toBeNull();
+  });
+});
+
 const LIBRE = { id: PORTATIL, nombre: "Portátil 07", prestado: false };
 const prestadoA = (persona: string, devolucion: string) => ({ id: PORTATIL, nombre: "Portátil 07", prestado: true, persona, devolucion });
 
