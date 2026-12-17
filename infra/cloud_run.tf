@@ -44,6 +44,15 @@ resource "google_cloud_run_v2_service" "aplicacion" {
         value = var.google_client_id
       }
 
+      # Solo si hay alguna (harness#1433): sin la variable, entran las del proyecto de la aplicación y ninguna más.
+      dynamic "env" {
+        for_each = length(var.cuentas_de_servicio) > 0 ? [join(",", var.cuentas_de_servicio)] : []
+        content {
+          name  = "CUENTAS_DE_SERVICIO"
+          value = env.value
+        }
+      }
+
       # Las propias de la aplicación, de infra/staging.tfvars (harness#430): por ejemplo, la lista de
       # cuentas de IT del nivel 1 en CORREOS_IT. Una aplicación no cambia infra/ sin una persona.
       dynamic "env" {

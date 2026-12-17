@@ -63,6 +63,17 @@ variable "google_client_id" {
   default     = ""
 }
 
+variable "cuentas_de_servicio" {
+  description = "Cuentas de servicio de otros proyectos de GCP que pueden usar la API, por ejemplo la de un sistema que se conecta a la aplicación. Las del proyecto de la aplicación entran sin estar aquí, y cualquier otra recibe 401."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for cuenta in var.cuentas_de_servicio : can(regex("^[^@, ]+@[a-z0-9.-]*gserviceaccount\\.com$", cuenta))])
+    error_message = "Cada cuenta es el correo de una cuenta de servicio, en minúsculas y acabado en gserviceaccount.com. Las personas no van en esta lista."
+  }
+}
+
 variable "variables_entorno" {
   description = "Variables de entorno propias de la aplicación, además de las que pone la plantilla. Van en infra/staging.tfvars, que es del repositorio y no de la plantilla. No son secretos: se ven en la configuración de Cloud Run."
   type        = map(string)
@@ -74,8 +85,8 @@ variable "variables_entorno" {
   }
 
   validation {
-    condition     = length(setintersection(keys(var.variables_entorno), ["FIRESTORE_DATABASE", "GOOGLE_CLIENT_ID", "PORT"])) == 0
-    error_message = "FIRESTORE_DATABASE, GOOGLE_CLIENT_ID y PORT los pone la plantilla: no se pueden cambiar con variables_entorno."
+    condition     = length(setintersection(keys(var.variables_entorno), ["FIRESTORE_DATABASE", "GOOGLE_CLIENT_ID", "CUENTAS_DE_SERVICIO", "PORT"])) == 0
+    error_message = "FIRESTORE_DATABASE, GOOGLE_CLIENT_ID, CUENTAS_DE_SERVICIO y PORT los pone la plantilla: no se pueden cambiar con variables_entorno."
   }
 }
 
