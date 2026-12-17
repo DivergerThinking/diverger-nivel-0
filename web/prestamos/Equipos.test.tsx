@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App.js";
 import type { Sesion } from "../pantallas.js";
 import type { BotonDeGoogle } from "../sesion.js";
@@ -106,6 +106,102 @@ describe("ver los equipos de la oficina (HU-EQU-02)", () => {
     expect(screen.queryByText("Sin prestar")).toBeNull();
     const menu = screen.getByRole("navigation", { name: "Pantallas" });
     expect(await within(menu).findByRole("button", { name: "Alta de equipos" })).toBeTruthy();
+  });
+});
+
+/** Simula la API: cada GET /api/equipos da la siguiente lista (la última se repite) y cada POST, la respuesta dada. */
+function simularApi(listas: unknown[][], alPrestar: () => Response) {
+  let pedidas = 0;
+  const fetch = vi.fn<typeof globalThis.fetch>((_url, init) => {
+    if (init?.method === "POST") return Promise.resolve(alPrestar());
+    const lista = listas[Math.min(pedidas, listas.length - 1)];
+    pedidas += 1;
+    return Promise.resolve(respuesta(lista));
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+async function rellenarPrestamo(id: string | null, persona: string, devolucion: string) {
+  const formulario = await screen.findByRole("form", { name: "Prestar un equipo" });
+  if (id) {
+    const selector = await waitFor(() => {
+      const encontrado = formulario.querySelector<HTMLSelectElement>(`select[name="id"]`);
+      expect(encontrado?.querySelector(`option[value="${id}"]`)).toBeTruthy();
+      return encontrado;
+    });
+    if (selector) fireEvent.change(selector, { target: { value: id } });
+  }
+  fireEvent.change(within(formulario).getByLabelText("Persona"), { target: { value: persona } });
+  fireEvent.change(within(formulario).getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  return formulario;
+}
+
+const LIBRE = { id: PORTATIL, nombre: "Portátil 07", prestado: false };
+const DE_ANA = { id: PORTATIL, nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" };
+
+describe("apuntar un préstamo (HU-PRE-01)", () => {
+  it("el formulario lleva la marca de prestamos.prestarEquipo y sus campos se llaman como en el contrato", async () => {
+    simularApi([[LIBRE]], () => respuesta(DE_ANA, 201));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await screen.findByRole("form", { name: "Prestar un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+    expect(within(formulario).getByLabelText("Persona").getAttribute("name")).toBe("persona");
+    expect(within(formulario).getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+    expect(within(formulario).getByLabelText("Fecha de devolución").getAttribute("type")).toBe("date");
+    expect(formulario.querySelector('select[name="id"]')).toBeTruthy();
+  });
+
+  it("criterio 1: apunta el préstamo de «Portátil 07» a «Ana Pérez» hasta el 20/11/2099 y lo ve en la lista como prestado", async () => {
+    const fetch = simularApi([[LIBRE], [DE_ANA]], () => respuesta(DE_ANA, 201));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await rellenarPrestamo(PORTATIL, "Ana Pérez", "2099-11-20");
+    fireEvent.submit(formulario);
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Portátil 07").closest("tr");
+      expect(fila && within(fila).queryByText("Prestado")).toBeTruthy();
+    });
+    const fila = within(tabla).getByText("Portátil 07").closest("tr");
+    expect(fila && within(fila).getByText("Ana Pérez")).toBeTruthy();
+    expect(fila && within(fila).getByText("20/11/2099")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${PORTATIL}/prestamo`, {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "Ana Pérez", devolucion: "2099-11-20" }),
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("criterio 4: con la lista sin actualizar, ve «El equipo ya está prestado» y «Portátil 07» sigue prestado a «Ana Pérez»", async () => {
+    const fetch = simularApi([[LIBRE], [DE_ANA]], () => respuesta({ error: "El equipo ya está prestado" }, 409));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await rellenarPrestamo(PORTATIL, "Luis Gil", "2099-12-01");
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo ya está prestado");
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Portátil 07").closest("tr");
+      expect(fila && within(fila).queryByText("Ana Pérez")).toBeTruthy();
+    });
+    const fila = within(tabla).getByText("Portátil 07").closest("tr");
+    expect(fila && within(fila).getByText("Prestado")).toBeTruthy();
+    expect(fila && within(fila).queryByText("Luis Gil")).toBeNull();
+    // Lo escrito se conserva para corregirlo.
+    expect(within(formulario).getByLabelText<HTMLInputElement>("Persona").value).toBe("Luis Gil");
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/equipos")).toHaveLength(2);
+  });
+
+  it("deja enviar el formulario incompleto y enseña el mensaje de la API tal cual", async () => {
+    const fetch = simularApi([[LIBRE]], () => respuesta({ error: "Faltan la persona o la fecha de devolución" }, 400));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await rellenarPrestamo(PORTATIL, "", "");
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe("Faltan la persona o la fecha de devolución");
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/equipos/${PORTATIL}/prestamo`,
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ persona: "", devolucion: "" }) }),
+    );
   });
 });
 
