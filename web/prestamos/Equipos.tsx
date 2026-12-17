@@ -18,8 +18,9 @@ function comoFecha(aaaammdd: string): string {
 const mensajeDe = (motivo: unknown): string => (motivo instanceof Error ? motivo.message : String(motivo));
 
 /**
- * Equipos (HU-ACC-01, HU-EQU-02, HU-PRE-01, HU-PRE-02): la pantalla que se abre al entrar. Pide a GET /api/equipos los
- * equipos de la oficina y los enseña con su estado y, en los prestados, la persona y la fecha de devolución. Sin equipos,
+ * Equipos (HU-ACC-01, HU-EQU-02, HU-PRE-01, HU-PRE-02, HU-PRE-03): la pantalla que se abre al entrar. Pide a
+ * GET /api/equipos los equipos de la oficina y los enseña con su estado y, solo en los prestados, la persona y la fecha
+ * de devolución como DD/MM/AAAA, para saber a quién reclamar cada uno. Sin equipos,
  * remite a «Alta de equipos», la otra entrada del menú. Con su formulario se presta un equipo sin prestar
  * (POST /api/equipos/{id}/prestamo), y con el botón de su fila se apunta la devolución de uno prestado
  * (POST /api/equipos/{id}/devolucion); después, también si falla, la lista se vuelve a pedir. Si la API falla, enseña su

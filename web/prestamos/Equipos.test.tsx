@@ -109,6 +109,35 @@ describe("ver los equipos de la oficina (HU-EQU-02)", () => {
   });
 });
 
+describe("ver quién tiene cada equipo (HU-PRE-03)", () => {
+  it("criterio 1: con «Portátil 07» prestado a «Ana Pérez» hasta el 2099-11-20, lo ve prestado a «Ana Pérez» hasta el 20/11/2099", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(respuesta(EQUIPOS)));
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    const fila = (await within(tabla).findByText("Portátil 07")).closest("tr");
+    expect(fila && within(fila).getByText("Prestado")).toBeTruthy();
+    expect(fila && within(fila).getByText("Ana Pérez")).toBeTruthy();
+    expect(fila && within(fila).getByText("20/11/2099")).toBeTruthy();
+    expect(fila && within(fila).queryByText("2099-11-20")).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
+  });
+
+  it("criterio 3: ve «Proyector sala 2» como equipo sin prestar, sin persona ni fecha de devolución", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta(EQUIPOS)));
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    const fila = (await within(tabla).findByText("Proyector sala 2")).closest("tr");
+    if (!fila) throw new Error("Falta la fila de «Proyector sala 2»");
+    expect(within(fila).getByText("Sin prestar")).toBeTruthy();
+    expect(within(fila).queryByText("Prestado")).toBeNull();
+    expect(within(fila).queryByText("Ana Pérez")).toBeNull();
+    expect(within(fila).queryByText("20/11/2099")).toBeNull();
+    expect(within(fila).queryByText(/\d{2}\/\d{2}\/\d{4}/)).toBeNull();
+    expect(within(fila).queryByRole("button", { name: "Devolver" })).toBeNull();
+  });
+});
+
 /** Simula la API: cada GET /api/equipos da la siguiente lista (la última se repite) y cada POST, la respuesta dada. */
 function simularApi(listas: unknown[][], alPrestar: () => Response) {
   let pedidas = 0;

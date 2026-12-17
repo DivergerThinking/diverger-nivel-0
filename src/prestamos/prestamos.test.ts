@@ -83,6 +83,39 @@ describe("ver los equipos de la oficina (HU-EQU-02)", () => {
   });
 });
 
+describe("ver quién tiene cada equipo (HU-PRE-03)", () => {
+  it("criterio 2: con «Portátil 07» prestado a «Ana Pérez» hasta «2099-11-20», responde 200 con prestado: true, persona y devolucion", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await (await servidor(almacen)).inject({
+      url: "/api/equipos",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+    expect(respuesta.statusCode).toBe(200);
+    const equipos = respuesta.json<Record<string, unknown>[]>();
+    expect(equipos.find((e) => e.nombre === "Portátil 07")).toEqual({
+      id: PORTATIL,
+      nombre: "Portátil 07",
+      prestado: true,
+      persona: "Ana Pérez",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("criterio 3: «Proyector sala 2» sin prestar va con prestado: false, sin persona ni devolucion", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await (await servidor(almacen)).inject({
+      url: "/api/equipos",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+    const proyector = respuesta.json<Record<string, unknown>[]>().find((e) => e.nombre === "Proyector sala 2");
+    expect(proyector).toEqual({ id: PROYECTOR, nombre: "Proyector sala 2", prestado: false });
+    expect(proyector).not.toHaveProperty("persona");
+    expect(proyector).not.toHaveProperty("devolucion");
+  });
+});
+
 async function prestar(almacen: Almacen, id: string, cuerpo: unknown, token = "token-de-it") {
   return (await servidor(almacen)).inject({
     method: "POST",
