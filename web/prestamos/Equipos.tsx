@@ -18,10 +18,11 @@ function comoFecha(aaaammdd: string): string {
 const mensajeDe = (motivo: unknown): string => (motivo instanceof Error ? motivo.message : String(motivo));
 
 /**
- * Equipos (HU-ACC-01, HU-EQU-02, HU-PRE-01): la pantalla que se abre al entrar. Pide a GET /api/equipos los equipos de la
- * oficina y los enseña con su estado y, en los prestados, la persona y la fecha de devolución. Sin equipos, remite a
- * «Alta de equipos», la otra entrada del menú. Con su formulario se presta un equipo sin prestar
- * (POST /api/equipos/{id}/prestamo); después, también si falla, la lista se vuelve a pedir. Si la API falla, enseña su
+ * Equipos (HU-ACC-01, HU-EQU-02, HU-PRE-01, HU-PRE-02): la pantalla que se abre al entrar. Pide a GET /api/equipos los
+ * equipos de la oficina y los enseña con su estado y, en los prestados, la persona y la fecha de devolución. Sin equipos,
+ * remite a «Alta de equipos», la otra entrada del menú. Con su formulario se presta un equipo sin prestar
+ * (POST /api/equipos/{id}/prestamo), y con el botón de su fila se apunta la devolución de uno prestado
+ * (POST /api/equipos/{id}/devolucion); después, también si falla, la lista se vuelve a pedir. Si la API falla, enseña su
  * mensaje tal cual: sin una sesión válida (HU-ACC-03), «Inicia sesión con Google.» y ningún equipo.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
@@ -65,6 +66,19 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
     }
   }
 
+  async function devolver(id: string) {
+    setError(null);
+    setEnviando(true);
+    try {
+      await api(sesion, `/api/equipos/${encodeURIComponent(id)}/devolucion`, { metodo: "POST" });
+    } catch (motivo: unknown) {
+      setError(mensajeDe(motivo));
+    } finally {
+      setEnviando(false);
+      setRecargas((n) => n + 1);
+    }
+  }
+
   const sinPrestar = (equipos ?? []).filter((e) => !e.prestado);
 
   return (
@@ -81,6 +95,7 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
             { id: "estado", titulo: "Estado" },
             { id: "persona", titulo: "Persona" },
             { id: "devolucion", titulo: "Devolución" },
+            { id: "accion", titulo: "Acción" },
           ]}
           filas={equipos.map((e) => ({
             id: e.id,
@@ -88,6 +103,19 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
             estado: <EtiquetaEstado texto={e.prestado ? "Prestado" : "Sin prestar"} tono={e.prestado ? "error" : "exito"} />,
             persona: e.prestado ? e.persona : "",
             devolucion: e.prestado ? comoFecha(e.devolucion) : "",
+            accion: e.prestado ? (
+              <Boton
+                operacion="prestamos.devolverEquipo"
+                desactivado={enviando}
+                alPulsar={() => {
+                  void devolver(e.id);
+                }}
+              >
+                Devolver
+              </Boton>
+            ) : (
+              ""
+            ),
           }))}
         />
       )}
