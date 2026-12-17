@@ -205,6 +205,66 @@ describe("apuntar un préstamo (HU-PRE-01)", () => {
   });
 });
 
+/** El botón «Devolver» de la fila de «Portátil 07», cuando ya ha llegado la lista. */
+async function botonDevolver() {
+  const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+  const fila = (await within(tabla).findByText("Portátil 07")).closest("tr");
+  if (!fila) throw new Error("Falta la fila de «Portátil 07»");
+  return within(fila).findByRole("button", { name: "Devolver" });
+}
+
+describe("apuntar una devolución (HU-PRE-02)", () => {
+  it("el botón de la fila del equipo prestado lleva la marca de prestamos.devolverEquipo; el equipo sin prestar no lo tiene", async () => {
+    simularApi([EQUIPOS], () => respuesta(LIBRE));
+    render(<Equipos sesion={SESION} />);
+    const boton = await botonDevolver();
+    expect(boton.getAttribute("data-operacion")).toBe("prestamos.devolverEquipo");
+    const tabla = screen.getByRole("grid", { name: "Equipos de la oficina" });
+    const libre = (await within(tabla).findByText("Proyector sala 2")).closest("tr");
+    expect(libre && within(libre).queryByRole("button", { name: "Devolver" })).toBeNull();
+  });
+
+  it("criterio 1: apunta la devolución de «Portátil 07» y lo ve sin prestar, sin persona ni fecha de devolución", async () => {
+    const fetch = simularApi([[DE_ANA], [LIBRE]], () => respuesta(LIBRE));
+    render(<Equipos sesion={SESION} />);
+    fireEvent.click(await botonDevolver());
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Portátil 07").closest("tr");
+      expect(fila && within(fila).queryByText("Sin prestar")).toBeTruthy();
+    });
+    const fila = within(tabla).getByText("Portátil 07").closest("tr");
+    expect(fila && within(fila).queryByText("Ana Pérez")).toBeNull();
+    expect(fila && within(fila).queryByText("20/11/2099")).toBeNull();
+    expect(fila && within(fila).queryByRole("button", { name: "Devolver" })).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${PORTATIL}/devolucion`, {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("criterio 5: con la lista sin actualizar, ve «El equipo no está prestado» y «Portátil 07» sigue sin prestar", async () => {
+    const fetch = simularApi([[DE_ANA], [LIBRE]], () => respuesta({ error: "El equipo no está prestado" }, 409));
+    render(<Equipos sesion={SESION} />);
+    fireEvent.click(await botonDevolver());
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Portátil 07").closest("tr");
+      expect(fila && within(fila).queryByText("Sin prestar")).toBeTruthy();
+    });
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/equipos")).toHaveLength(2);
+  });
+
+  it("si el equipo ya no existe, enseña «No existe el equipo» tal cual", async () => {
+    simularApi([[DE_ANA], []], () => respuesta({ error: "No existe el equipo" }, 404));
+    render(<Equipos sesion={SESION} />);
+    fireEvent.click(await botonDevolver());
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+  });
+});
+
 describe("entrar con la cuenta de Google (HU-ACC-01)", () => {
   it("al iniciar sesión con «it@example.com», ve la pantalla de los equipos de la oficina", async () => {
     vi.stubGlobal("fetch", (url: string) =>

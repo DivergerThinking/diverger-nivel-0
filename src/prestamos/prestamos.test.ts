@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { crearEquipo, rutas as rutasDeEquipos } from "../equipos/index.js";
-import { listarEquipos, prestarEquipo, rutas } from "./index.js";
+import { devolverEquipo, listarEquipos, prestarEquipo, rutas } from "./index.js";
 import { PRESTAMOS, type PrestamoActivo } from "./prestamos.js";
 
 const PORTATIL = "11111111-1111-4111-8111-111111111111";
@@ -178,6 +178,79 @@ describe("apuntar un préstamo (HU-PRE-01)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+});
+
+async function devolver(almacen: Almacen, id: string, token = "token-de-it") {
+  return (await servidor(almacen)).inject({
+    method: "POST",
+    url: `/api/equipos/${id}/devolucion`,
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+describe("apuntar una devolución (HU-PRE-02)", () => {
+  it("criterio 2: con «Portátil 07» prestado a «Ana Pérez», responde 200 con id, nombre y prestado: false", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await devolver(almacen, PORTATIL);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: PORTATIL, nombre: "Portátil 07", prestado: false });
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+    const portatil = (await listarEquipos(almacen)).find((e) => e.id === PORTATIL);
+    expect(portatil).toEqual({ id: PORTATIL, nombre: "Portátil 07", prestado: false });
+    expect(portatil).not.toHaveProperty("persona");
+    expect(portatil).not.toHaveProperty("devolucion");
+  });
+
+  it("después de devolverlo se puede prestar a otra persona", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    await devolver(almacen, PORTATIL);
+    const respuesta = await prestar(almacen, PORTATIL, { persona: "Luis Gil", devolucion: "2099-12-01" });
+    expect(respuesta.statusCode).toBe(201);
+  });
+
+  it("criterio 3: con «Portátil 07» sin prestar, responde 409 «El equipo no está prestado» y sigue sin prestar", async () => {
+    const almacen = await conEquipos();
+    const respuesta = await devolver(almacen, PORTATIL);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await listarEquipos(almacen)).toContainEqual({ id: PORTATIL, nombre: "Portátil 07", prestado: false });
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+
+  it("criterio 4: el id «no-existe» responde 404 «No existe el equipo»", async () => {
+    const respuesta = await devolver(await conEquipos(), "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("criterio 5: dos devoluciones del mismo equipo: la segunda recibe 409 «El equipo no está prestado»", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect((await devolver(almacen, PORTATIL)).statusCode).toBe(200);
+    const segunda = await devolver(almacen, PORTATIL);
+    expect(segunda.statusCode).toBe(409);
+    expect(segunda.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.» y el equipo sigue prestado", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await devolver(almacen, PORTATIL, "token-malo");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await almacen.obtener(PRESTAMOS, PORTATIL)).toEqual({ equipo: PORTATIL, persona: "Ana Pérez", devolucion: "2099-11-20" });
+  });
+});
+
+describe("devolverEquipo", () => {
+  it("borra el préstamo activo y da el equipo sin prestar", async () => {
+    const almacen = await conEquipos();
+    await prestarEquipo(almacen, PORTATIL, { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(await devolverEquipo(almacen, PORTATIL)).toEqual({ ok: true, equipo: { id: PORTATIL, nombre: "Portátil 07", prestado: false } });
+    expect(await almacen.obtener(PRESTAMOS, PORTATIL)).toBeUndefined();
   });
 });
 
