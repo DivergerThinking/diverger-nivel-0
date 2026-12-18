@@ -9,6 +9,7 @@ export const FALTAN_DATOS = "Faltan la persona o la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const NO_EXISTE = "No existe el equipo";
 export const YA_PRESTADO = "El equipo ya está prestado";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un préstamo activo: uno por equipo, con el id del equipo como id del documento (ADR 0002). */
 export interface Prestamo {
@@ -63,6 +64,24 @@ export async function prestarEquipo(almacen: Almacen, id: string, cuerpo: unknow
     const prestamo: Prestamo = { id: equipo.id, persona, devolucion };
     tx.guardar(COLECCION, prestamo.id, prestamo);
     return { ok: true, equipo: { id: equipo.id, nombre: equipo.nombre, prestado: true, persona, devolucion } };
+  });
+}
+
+export type ResultadoDevolucion =
+  | { ok: true; equipo: EquipoConEstado }
+  | { ok: false; status: 404 | 409; error: string };
+
+/**
+ * Apunta la devolución del equipo: borra su préstamo activo y el equipo vuelve a estar libre. Dentro de una transacción:
+ * dos devoluciones a la vez del mismo equipo no pueden pasar las dos.
+ */
+export async function devolverEquipo(almacen: Almacen, id: string): Promise<ResultadoDevolucion> {
+  return almacen.transaccion<ResultadoDevolucion>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, id);
+    if (!equipo) return { ok: false, status: 404, error: NO_EXISTE };
+    if (!(await tx.obtener<Prestamo>(COLECCION, equipo.id))) return { ok: false, status: 409, error: NO_PRESTADO };
+    tx.borrar(COLECCION, equipo.id);
+    return { ok: true, equipo: { id: equipo.id, nombre: equipo.nombre, prestado: false } };
   });
 }
 

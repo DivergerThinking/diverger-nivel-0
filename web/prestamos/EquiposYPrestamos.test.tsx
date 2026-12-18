@@ -135,6 +135,69 @@ describe("pantalla Equipos y préstamos", () => {
     });
   });
 
+  describe("apuntar una devolución", () => {
+    const PRESTADO = { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" };
+    const DEVUELTO = { id: "portátil 07", nombre: "Portátil 07", prestado: false };
+
+    /** La lista con el portátil prestado y, al devolverlo, la respuesta que se le pase. */
+    function conApi(alDevolver: Response) {
+      const fetch = vi.fn((ruta: string, init: { method: string }) =>
+        Promise.resolve(init.method === "POST" && ruta.endsWith("/devolucion") ? alDevolver : respuesta([PRESTADO])),
+      );
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    async function devolver() {
+      fireEvent.submit(await screen.findByRole("form", { name: "Apuntar una devolución" }));
+    }
+
+    it("lleva las marcas del contrato de pantallas y elige ya el equipo prestado", async () => {
+      conApi(respuesta(DEVUELTO));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+      expect(formulario.getAttribute("data-operacion")).toBe("prestamos.devolverEquipo");
+      expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("portátil 07");
+    });
+
+    it("apunta la devolución con el token de la sesión y enseña el equipo libre", async () => {
+      const fetch = conApi(respuesta(DEVUELTO));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await devolver();
+      expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» devuelto: ya está libre.");
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/port%C3%A1til%2007/devolucion", {
+        method: "POST",
+        headers: { authorization: "Bearer token-de-ana" },
+      });
+      const fila = (await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Libre")).closest("tr");
+      expect(fila?.textContent).toContain("Portátil 07");
+      expect(fila?.textContent).not.toContain("Ana Pérez");
+      expect(screen.queryByRole("form", { name: "Apuntar una devolución" })).toBeNull();
+      expect(await screen.findByRole("form", { name: "Prestar un equipo" })).toBeTruthy();
+    });
+
+    it("enseña «El equipo no está prestado» si la API dice que ya está libre", async () => {
+      conApi(respuesta({ error: "El equipo no está prestado" }, 409));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await devolver();
+      expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+    });
+
+    it("enseña «No existe el equipo» si el equipo ya no existe", async () => {
+      conApi(respuesta({ error: "No existe el equipo" }, 404));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await devolver();
+      expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+    });
+
+    it("sin equipos prestados, no enseña el formulario de devolución", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(respuesta([DEVUELTO])));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Portátil 07");
+      expect(screen.queryByRole("form", { name: "Apuntar una devolución" })).toBeNull();
+    });
+  });
+
   it("enseña «Inicia sesión con Google.» si la API rechaza la sesión", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<EquiposYPrestamos sesion={SESION} />);

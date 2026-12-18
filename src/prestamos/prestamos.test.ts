@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { crearEquipo } from "../equipos/index.js";
-import { listarEquipos, prestarEquipo, rutas, type Prestamo } from "./index.js";
+import { devolverEquipo, listarEquipos, prestarEquipo, rutas, type Prestamo } from "./index.js";
 import { esFechaValida } from "./prestamos.js";
 
 const ANA = { email: "ana@example.com", nombre: "Ana" };
@@ -180,6 +180,92 @@ describe("POST /api/equipos/{id}/prestamo", () => {
     const respuesta = await prestar("portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" }, {});
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("devolverEquipo", () => {
+  it("devuelve un equipo prestado, que vuelve a aparecer libre en la lista", async () => {
+    const almacen = await conEquipos();
+    expect(await devolverEquipo(almacen, "portátil 07")).toEqual({
+      ok: true,
+      equipo: { id: "portátil 07", nombre: "Portátil 07", prestado: false },
+    });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "portátil 07", nombre: "Portátil 07", prestado: false },
+      { id: "proyector sala 2", nombre: "Proyector sala 2", prestado: false },
+    ]);
+  });
+
+  it("después de devolverlo, el equipo se puede prestar otra vez", async () => {
+    const almacen = await conEquipos();
+    await devolverEquipo(almacen, "portátil 07");
+    const resultado = await prestarEquipo(almacen, "portátil 07", { persona: "Luis Gómez", devolucion: "2099-12-01" });
+    expect(resultado.ok).toBe(true);
+  });
+
+  it("con el equipo libre, responde 409 con «El equipo no está prestado»", async () => {
+    expect(await devolverEquipo(await conEquipos(), "proyector sala 2")).toEqual({
+      ok: false,
+      status: 409,
+      error: "El equipo no está prestado",
+    });
+  });
+
+  it("dos devoluciones a la vez del mismo equipo: solo pasa una", async () => {
+    const almacen = await conEquipos();
+    const resultados = await Promise.all([devolverEquipo(almacen, "portátil 07"), devolverEquipo(almacen, "portátil 07")]);
+    expect(resultados.filter((r) => r.ok)).toHaveLength(1);
+  });
+
+  it("con un equipo que no existe, responde 404 con «No existe el equipo»", async () => {
+    expect(await devolverEquipo(almacenEnMemoria(), "no-existe")).toEqual({ ok: false, status: 404, error: "No existe el equipo" });
+  });
+});
+
+describe("POST /api/equipos/{id}/devolucion", () => {
+  let app: FastifyInstance;
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const arrancar = async () => {
+    app = await crearServidor({ googleClientId: "cliente", verificarToken, almacen: await conEquipos(), contextos: [rutas] });
+  };
+  const devolver = (id: string, cabeceras: Record<string, string> = headers) =>
+    app.inject({ method: "POST", url: `/api/equipos/${encodeURIComponent(id)}/devolucion`, headers: cabeceras });
+
+  it("responde 200 con prestado false, y el equipo aparece libre en GET /api/equipos", async () => {
+    await arrancar();
+    const respuesta = await devolver("portátil 07");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: "portátil 07", nombre: "Portátil 07", prestado: false });
+    expect((await app.inject({ method: "GET", url: "/api/equipos", headers })).json()).toEqual([
+      { id: "portátil 07", nombre: "Portátil 07", prestado: false },
+      { id: "proyector sala 2", nombre: "Proyector sala 2", prestado: false },
+    ]);
+  });
+
+  it("responde 409 con «El equipo no está prestado» para un equipo libre", async () => {
+    await arrancar();
+    const respuesta = await devolver("proyector sala 2");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("responde 404 con «No existe el equipo» para POST /api/equipos/no-existe/devolucion", async () => {
+    await arrancar();
+    const respuesta = await devolver("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin token, responde 401 con «Inicia sesión con Google.» y no devuelve el equipo", async () => {
+    await arrancar();
+    const respuesta = await devolver("portátil 07", {});
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    const lista = (await app.inject({ method: "GET", url: "/api/equipos", headers })).json<{ prestado: boolean }[]>();
+    expect(lista[0]?.prestado).toBe(true);
   });
 });
 
