@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { EquiposYPrestamos } from "./EquiposYPrestamos.js";
 import { pantallas } from "./index.js";
@@ -51,6 +51,88 @@ describe("pantalla Equipos y préstamos", () => {
     render(<EquiposYPrestamos sesion={SESION} />);
     const vacia = await screen.findByText("No hay equipos dados de alta.");
     expect(vacia.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+  });
+
+  describe("prestar un equipo", () => {
+    const LIBRE = [{ id: "portátil 07", nombre: "Portátil 07", prestado: false }];
+    const PRESTADO = { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" };
+
+    /** La lista con el portátil libre y, al prestarlo, la respuesta que se le pase. */
+    function conApi(alPrestar: Response) {
+      const fetch = vi.fn((ruta: string, init: { method: string }) =>
+        Promise.resolve(init.method === "POST" && ruta.endsWith("/prestamo") ? alPrestar : respuesta(LIBRE)),
+      );
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    async function apuntar(persona: string, devolucion: string) {
+      const formulario = await screen.findByRole("form", { name: "Prestar un equipo" });
+      fireEvent.change(screen.getByLabelText("Persona"), { target: { value: persona } });
+      fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+      fireEvent.submit(formulario);
+    }
+
+    it("lleva las marcas del contrato de pantallas y elige ya el equipo libre", async () => {
+      conApi(respuesta(PRESTADO, 201));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Prestar un equipo" });
+      expect(formulario.getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+      expect(screen.getByLabelText("Persona").getAttribute("name")).toBe("persona");
+      expect(screen.getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+      expect(document.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("portátil 07");
+    });
+
+    it("presta el equipo con el token de la sesión y lo enseña prestado a la persona hasta la fecha", async () => {
+      const fetch = conApi(respuesta(PRESTADO, 201));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await apuntar("Ana Pérez", "2099-11-20");
+      expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» prestado a Ana Pérez hasta el 2099-11-20.");
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/port%C3%A1til%2007/prestamo", {
+        method: "POST",
+        headers: { authorization: "Bearer token-de-ana", "content-type": "application/json" },
+        body: JSON.stringify({ persona: "Ana Pérez", devolucion: "2099-11-20" }),
+      });
+      const fila = (await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Prestado")).closest("tr");
+      expect(fila?.textContent).toContain("Ana Pérez");
+      expect(fila?.textContent).toContain("2099-11-20");
+      expect(screen.queryByRole("form", { name: "Prestar un equipo" })).toBeNull();
+    });
+
+    it("enseña «La fecha de devolución no es válida» si la API rechaza la fecha", async () => {
+      conApi(respuesta({ error: "La fecha de devolución no es válida" }, 400));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await apuntar("Ana Pérez", "2099-11-20");
+      expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución no es válida");
+    });
+
+    it("enseña «Faltan la persona o la fecha de devolución» si falta la persona", async () => {
+      conApi(respuesta({ error: "Faltan la persona o la fecha de devolución" }, 400));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await apuntar("", "2099-11-20");
+      expect((await screen.findByRole("alert")).textContent).toBe("Faltan la persona o la fecha de devolución");
+    });
+
+    it("enseña «El equipo ya está prestado» si otro lo ha prestado antes", async () => {
+      conApi(respuesta({ error: "El equipo ya está prestado" }, 409));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await apuntar("Luis Gómez", "2099-12-01");
+      expect((await screen.findByRole("alert")).textContent).toBe("El equipo ya está prestado");
+    });
+
+    it("enseña «No existe el equipo» si el equipo ya no existe", async () => {
+      conApi(respuesta({ error: "No existe el equipo" }, 404));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await apuntar("Ana Pérez", "2099-11-20");
+      expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+    });
+
+    it("sin equipos libres, no enseña el formulario", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(respuesta([PRESTADO])));
+      render(<EquiposYPrestamos sesion={SESION} />);
+      await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Portátil 07");
+      expect(screen.queryByRole("form", { name: "Prestar un equipo" })).toBeNull();
+    });
   });
 
   it("enseña «Inicia sesión con Google.» si la API rechaza la sesión", async () => {
