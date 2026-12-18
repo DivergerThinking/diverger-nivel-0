@@ -3,7 +3,8 @@ import type { FastifyInstance } from "fastify";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { crearEquipo } from "../equipos/index.js";
-import { listarEquipos, rutas, type Prestamo } from "./index.js";
+import { listarEquipos, prestarEquipo, rutas, type Prestamo } from "./index.js";
+import { esFechaValida } from "./prestamos.js";
 
 const ANA = { email: "ana@example.com", nombre: "Ana" };
 const verificarToken = (token: string) => Promise.resolve(token === "token-bueno" ? ANA : null);
@@ -28,6 +29,157 @@ describe("listarEquipos", () => {
 
   it("sin equipos, devuelve una lista vacía", async () => {
     expect(await listarEquipos(almacenEnMemoria())).toEqual([]);
+  });
+});
+
+describe("esFechaValida", () => {
+  it("acepta fechas AAAA-MM-DD que existen, futuras o pasadas", () => {
+    expect(esFechaValida("2099-11-20")).toBe(true);
+    expect(esFechaValida("2020-01-15")).toBe(true);
+    expect(esFechaValida("2024-02-29")).toBe(true);
+  });
+
+  it("rechaza fechas que no existen o con otro formato", () => {
+    expect(esFechaValida("2026-02-30")).toBe(false);
+    expect(esFechaValida("2025-02-29")).toBe(false);
+    expect(esFechaValida("2099-13-01")).toBe(false);
+    expect(esFechaValida("20/11/2099")).toBe(false);
+    expect(esFechaValida("2099-1-5")).toBe(false);
+  });
+});
+
+describe("prestarEquipo", () => {
+  async function conPortatilLibre(): Promise<Almacen> {
+    const almacen = almacenEnMemoria();
+    await crearEquipo(almacen, { nombre: "Portátil 07" });
+    return almacen;
+  }
+
+  it("presta un equipo libre y queda prestado en la lista", async () => {
+    const almacen = await conPortatilLibre();
+    const resultado = await prestarEquipo(almacen, "portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(resultado).toEqual({
+      ok: true,
+      equipo: { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+    });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("acepta una fecha de devolución pasada y la guarda igual", async () => {
+    const resultado = await prestarEquipo(await conPortatilLibre(), "portátil 07", { persona: "Ana Pérez", devolucion: "2020-01-15" });
+    expect(resultado.ok && resultado.equipo.devolucion).toBe("2020-01-15");
+  });
+
+  it("sin persona o sin fecha, responde 400 con «Faltan la persona o la fecha de devolución»", async () => {
+    const almacen = await conPortatilLibre();
+    const falta = { ok: false, status: 400, error: "Faltan la persona o la fecha de devolución" };
+    expect(await prestarEquipo(almacen, "portátil 07", { devolucion: "2099-11-20" })).toEqual(falta);
+    expect(await prestarEquipo(almacen, "portátil 07", { persona: "  ", devolucion: "2099-11-20" })).toEqual(falta);
+    expect(await prestarEquipo(almacen, "portátil 07", { persona: "Ana Pérez" })).toEqual(falta);
+    expect(await prestarEquipo(almacen, "portátil 07", undefined)).toEqual(falta);
+    expect(await listarEquipos(almacen)).toEqual([{ id: "portátil 07", nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("con una fecha que no existe, responde 400 con «La fecha de devolución no es válida»", async () => {
+    const almacen = await conPortatilLibre();
+    expect(await prestarEquipo(almacen, "portátil 07", { persona: "Ana Pérez", devolucion: "2026-02-30" })).toEqual({
+      ok: false,
+      status: 400,
+      error: "La fecha de devolución no es válida",
+    });
+    expect(await listarEquipos(almacen)).toEqual([{ id: "portátil 07", nombre: "Portátil 07", prestado: false }]);
+  });
+
+  it("con el equipo ya prestado, responde 409 con «El equipo ya está prestado» y no cambia el préstamo", async () => {
+    const almacen = await conPortatilLibre();
+    await prestarEquipo(almacen, "portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(await prestarEquipo(almacen, "portátil 07", { persona: "Luis Gómez", devolucion: "2099-12-01" })).toEqual({
+      ok: false,
+      status: 409,
+      error: "El equipo ya está prestado",
+    });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("dos préstamos a la vez del mismo equipo: solo pasa uno", async () => {
+    const almacen = await conPortatilLibre();
+    const resultados = await Promise.all([
+      prestarEquipo(almacen, "portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" }),
+      prestarEquipo(almacen, "portátil 07", { persona: "Luis Gómez", devolucion: "2099-12-01" }),
+    ]);
+    expect(resultados.filter((r) => r.ok)).toHaveLength(1);
+  });
+
+  it("con un equipo que no existe, responde 404 con «No existe el equipo»", async () => {
+    expect(await prestarEquipo(almacenEnMemoria(), "no-existe", { persona: "Ana Pérez", devolucion: "2099-11-20" })).toEqual({
+      ok: false,
+      status: 404,
+      error: "No existe el equipo",
+    });
+  });
+});
+
+describe("POST /api/equipos/{id}/prestamo", () => {
+  let app: FastifyInstance;
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const arrancar = async () => {
+    const almacen = almacenEnMemoria();
+    await crearEquipo(almacen, { nombre: "Portátil 07" });
+    app = await crearServidor({ googleClientId: "cliente", verificarToken, almacen, contextos: [rutas] });
+  };
+  const prestar = (id: string, payload: object, cabeceras: Record<string, string> = headers) =>
+    app.inject({ method: "POST", url: `/api/equipos/${encodeURIComponent(id)}/prestamo`, headers: cabeceras, payload });
+
+  it("responde 201 con el equipo prestado, que aparece así en GET /api/equipos", async () => {
+    await arrancar();
+    const respuesta = await prestar("portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    const prestado = { id: "portátil 07", nombre: "Portátil 07", prestado: true, persona: "Ana Pérez", devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(prestado);
+    expect((await app.inject({ method: "GET", url: "/api/equipos", headers })).json()).toEqual([prestado]);
+  });
+
+  it("responde 400 con «La fecha de devolución no es válida» para 2026-02-30", async () => {
+    await arrancar();
+    const respuesta = await prestar("portátil 07", { persona: "Ana Pérez", devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("responde 400 con «Faltan la persona o la fecha de devolución» sin persona", async () => {
+    await arrancar();
+    const respuesta = await prestar("portátil 07", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+  });
+
+  it("responde 409 con «El equipo ya está prestado» si ya está prestado", async () => {
+    await arrancar();
+    await prestar("portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    const respuesta = await prestar("portátil 07", { persona: "Luis Gómez", devolucion: "2099-12-01" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo ya está prestado" });
+  });
+
+  it("responde 404 con «No existe el equipo» para un id que no existe", async () => {
+    await arrancar();
+    const respuesta = await prestar("no-existe", { persona: "Ana Pérez", devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin token, responde 401 con «Inicia sesión con Google.»", async () => {
+    await arrancar();
+    const respuesta = await prestar("portátil 07", { persona: "Ana Pérez", devolucion: "2099-11-20" }, {});
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
 });
 
