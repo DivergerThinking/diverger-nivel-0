@@ -37,7 +37,7 @@ beforeEach(() => {
     { id: "prestamos", module: "src/prestamos", dependsOn: ["equipos"] },
   ] }));
   escribir("spec/contextos/prestamos/contexto.md", PRESTAMOS);
-  // Lo que exportó equipos con sonnet en diverger-nivel-1#633: ni listarEquipos ni obtenerEquipo.
+  // Lo que exportó equipos con sonnet en un nivel (diverger-nivel-1#633): ni listarEquipos ni obtenerEquipo.
   escribir("src/equipos/index.ts", 'export { esCuentaDeIT } from "./cuentas.js";\nexport type { EquipoCreado } from "./equipos.js";\n');
   escribir("src/equipos/cuentas.ts", "export const esCuentaDeIT = (c: string) => c.endsWith('@it');\n");
   escribir("src/equipos/equipos.ts", "export interface EquipoCreado { id: string }\n");

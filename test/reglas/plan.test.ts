@@ -112,7 +112,7 @@ describe.skipIf(process.platform === "win32")("lanzar el bucle al integrarse la 
     const r = spawnSync("bash", ["-c", LANZAR.steps.at(-1)?.run ?? "exit 9"], { encoding: "utf8", env: {
       PATH: `${carpeta}:${process.env.PATH ?? ""}`, RUNNER_TEMP: carpeta, GITHUB_STEP_SUMMARY: join(carpeta, "resumen"),
       GITHUB_REPOSITORY: "DivergerThinking/app-de-prueba", GH_LANZADOS: join(carpeta, "lanzados"),
-      RAMA: "plan/prestamos", BASE: "main", NUMERO: "12", GH_COMMITS: COMMIT, GH_TAREAS: "si", ...entorno } });
+      RAMA: "plan/prestamos", BASE: "main", NUMERO: "5", GH_COMMITS: COMMIT, GH_TAREAS: "si", ...entorno } });
     const leer = (nombre: string): string => existsSync(join(carpeta, nombre)) ? readFileSync(join(carpeta, nombre), "utf8") : "";
     return { codigo: r.status, resumen: leer("resumen"), lanzados: leer("lanzados"), errores: r.stdout + r.stderr };
   }
@@ -123,7 +123,7 @@ describe.skipIf(process.platform === "win32")("lanzar el bucle al integrarse la 
     expect(r.codigo).toBe(0);
     expect(r.lanzados.trim()).toBe("workflow run diverger-bucle.yml -R DivergerThinking/app-de-prueba --ref main "
       + "-f initiative=prestamos -f lanzado-por=joselcs");
-    expect(r.resumen).toContain("Bucle de prestamos lanzado en main al integrarse la PR #12 del plan.");
+    expect(r.resumen).toContain("Bucle de prestamos lanzado en main al integrarse la PR #5 del plan.");
   });
 
   it("lanza el bucle con el identificador de la ejecución de la sesión, si el plan lo trae (harness#1137)", () => {
@@ -134,7 +134,7 @@ describe.skipIf(process.platform === "win32")("lanzar el bucle al integrarse la 
       + "-f initiative=prestamos -f lanzado-por=joselcs -f ejecucion=e3c7bd33");
   });
 
-  it("lanza el bucle con el perfil de modelos que eligió quien lanzó la ejecución (harness HU-GP-04)", () => {
+  it("lanza el bucle con el perfil de modelos que eligió quien lanzó la ejecución (HU-GP-04 del harness)", () => {
     const r = lanzar({ GH_COMMITS: `${COMMIT}\nDiverger-Perfil: haiku` });
     expect(r.codigo).toBe(0);
     expect(r.lanzados.trim()).toBe("workflow run diverger-bucle.yml -R DivergerThinking/app-de-prueba --ref main "

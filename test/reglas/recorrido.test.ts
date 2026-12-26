@@ -1,4 +1,4 @@
-// Validación de las pantallas al terminar el bucle y sus rondas de corrección (harness HU-CAL-08, ADR 0093): los jobs
+// Validación de las pantallas al terminar el bucle y sus rondas de corrección (HU-CAL-08 del harness, ADR 0093): los jobs
 // staging y recorrido-<n> de diverger-bucle.yml, el workflow reutilizable diverger-recorrido.yml y su script,
 // .github/diverger/recorrido.sh, con un gh, un git y unos programas del harness de mentira. Las pruebas del script se
 // saltan donde no hay bash o jq (en el CI sí están).
@@ -234,7 +234,7 @@ esac
 jq -r "$filtro" "$DATOS/$fichero"
 `);
       writeFileSync(join(datos, "commit.json"), JSON.stringify({ sha: SHA,
-        commit: { message: "Merge pull request #12 from o/diverger/demo/TA-012\n\nÚltima tarea" } }));
+        commit: { message: "Merge pull request #5 from o/diverger/demo/TA-012\n\nÚltima tarea" } }));
       writeFileSync(join(datos, "todos.json"), JSON.stringify([{ id: 6 }]));
       writeFileSync(join(datos, "despliegues.json"), JSON.stringify([{ id: 7 }]));
     }

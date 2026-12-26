@@ -20,7 +20,7 @@ script=${TARJETAS_PY:-}
 if [ -z "${GH_TOKEN:-}" ]; then
   linea="No se ha podido pedir el token de la App para el Project: la tarjeta de $TAREA no se ha movido a $nombre. La App diverger-harness necesita el permiso de organización «Projects: Read and write»."
 elif [ -z "$script" ] || [ ! -f "$script" ]; then
-  linea="El núcleo descargado no tiene tarjetas.py (DIVERGER_HARNESS_REF anterior a HU-EJE-10): la tarjeta de $TAREA no se ha movido a $nombre."
+  linea="El núcleo descargado no tiene tarjetas.py (un DIVERGER_HARNESS_REF de antes de las tarjetas): la tarjeta de $TAREA no se ha movido a $nombre."
 else
   # tarjetas.py comprueba sus argumentos y siempre termina con 0; sus líneas empiezan por «Diverger · ».
   linea=$(python3 "$script" --repo "$GITHUB_REPOSITORY" --initiative "$INICIATIVA" --task "$TAREA" \

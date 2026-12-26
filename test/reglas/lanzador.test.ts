@@ -55,7 +55,7 @@ describe("quién lanzó la ejecución", () => {
     const plan = (id: number, rama: string, persona: string, cuando: string, event = "push"): Ejecucion => ({
       id, path: ".github/workflows/diverger-plan.yml", actor: { login: persona }, display_title: `diverger-plan ${rama}`,
       head_branch: rama, event, status: "completed", created_at: cuando, updated_at: cuando });
-    // Desde harness#1153, launch_unattended lanza diverger-plan.yml en main con la rama como entrada.
+    // Ahora launch_unattended lanza diverger-plan.yml en main con la rama como entrada.
     const despachado = (id: number, rama: string, persona: string, cuando: string): Ejecucion => ({
       ...plan(id, rama, persona, cuando, "workflow_dispatch"), head_branch: "main" });
 
@@ -134,7 +134,7 @@ describe("quién lanzó la ejecución", () => {
   });
 });
 
-describe("quién lanzó el bucle, para la PR de sus correcciones (harness HU-CAL-08)", () => {
+describe("quién lanzó el bucle, para la PR de sus correcciones (HU-CAL-08 del harness)", () => {
   it("es quien lanzó esa ejecución del bucle, con su id y su nombre", async () => {
     const r = await lanzador({ ejecuciones: lanzadoPorElBucle("joselcs"), usuarios: PERSONAS }, "--bucle", "800", "prestamos");
     expect(r.errores).toBe("");

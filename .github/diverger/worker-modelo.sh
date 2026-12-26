@@ -28,7 +28,7 @@ fallar() { printf '%s\n' "$1" > "$RUNNER_TEMP/motivo"; echo "::error::$1"; exit 
 
 # La salida de las comprobaciones, los diagnósticos y lo que dicen el Auditor de seguridad y el revisor de código los
 # escribe o los cita el código del proyecto, que cambia el modelo: van entre una etiqueta con 6 caracteres al azar que no aparecen en el
-# texto, para que no pueda cerrarla (W6 e I3 de harness#596; llegó a la plantilla con harness#717).
+# texto, para que no pueda cerrarla (W6 e I3 de harness#596, harness#717).
 delimitar() {
   local texto="$1" etiqueta
   while :; do

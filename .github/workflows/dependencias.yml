@@ -3,9 +3,8 @@ name: dependencias
 # Avisos de las dependencias de una aplicación en mantenimiento (harness#1100, ADR 0100 del harness). Dependabot
 # (.github/dependabot.yml) propone las actualizaciones; este workflow avisa en una issue de lo que necesita a una persona:
 #   - ci-de-dependabot: el CI de una PR de Dependabot ha fallado, así que no se integra sola;
-#   - auditoria: cada lunes, npm audit con las excepciones de la aplicación, para avisar antes de que el CI de una
-#     aplicación que nadie toca se ponga en rojo por un aviso nuevo o por una excepción que caduca (ADR 0072 del harness),
-#     y la issue fija «Estado de las dependencias», con lo que está por debajo de su última versión y todos los avisos;
+#   - estado: cada lunes, la issue fija «Estado de las dependencias», con lo que está por debajo de su última versión y
+#     todos los avisos. De los altos y de las excepciones que caducan avisa la revisión semanal de codeql.yml (harness#1331);
 #   - aplazada: una persona cierra sin integrar una PR de Dependabot. La actualización queda como tarea, en una issue
 #     con su valoración (harness#1466). Si la cierra Dependabot, porque otra la sustituye, no es un aplazamiento.
 # pull_request_target corre con el workflow y el código de la rama por defecto, nunca con los de la PR: el checkout no
@@ -52,7 +51,7 @@ jobs:
           EJECUCION: ${{ github.event.workflow_run.html_url }}
         run: node scripts/dependencias.mjs ci-roto
 
-  auditoria:
+  estado:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -65,12 +64,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      # npm audit solo necesita package-lock.json: no hace falta instalar nada.
-      - name: Revisar las dependencias
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/dependencias.mjs auditoria
-      # npm outdated sí necesita las dependencias instaladas, para saber qué versión hay. Sin scripts de instalación.
+      # npm outdated necesita las dependencias instaladas, para saber qué versión hay. Sin scripts de instalación.
       - name: Instalar las dependencias
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Escribir el estado de las dependencias

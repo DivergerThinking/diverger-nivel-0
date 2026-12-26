@@ -6,7 +6,7 @@
 // worker y «Lanzado por»; sin número, de PR_CUERPO), PR_AUTOR (quien la abrió), PR_RAMA
 // (diverger/<iniciativa>/<tarea>) y PR_BASE (su rama base), y pregunta a la API de GitHub con
 // GH_TOKEN (scripts/lanzador.mjs).
-// La PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08, ADR 0093) la abre la identidad
+// La PR de las tareas de corrección de la validación de las pantallas (HU-CAL-08 del harness, ADR 0093) la abre la identidad
 // del harness desde plan/<iniciativa>-<id del bucle> y enlaza su ejecución del bucle («Bucle: …/actions/runs/<id>»):
 // sus commits se comparan con quien lanzó ese bucle.
 // Excepción (harness#528): en las ramas de mantenimiento del kit de evaluación del harness,
@@ -128,7 +128,7 @@ export function bucleDelCuerpo(cuerpo) {
 }
 
 /**
- * Quién lanzó la PR de las tareas de corrección que abre la validación de las pantallas del bucle (harness HU-CAL-08,
+ * Quién lanzó la PR de las tareas de corrección que abre la validación de las pantallas del bucle (HU-CAL-08 del harness,
  * ADR 0093): su rama es plan/<iniciativa>-<id de la ejecución del bucle> y su descripción enlaza esa ejecución. La iniciativa sale
  * del título de esa ejecución, que da GitHub, y la rama tiene que ser la de su plan. Lanza un Error con el motivo.
  */
@@ -232,7 +232,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (!sinDescripcion) errores.push(...problemasDeLaPr(lista, { autor, cuerpo }));
   errores.push(...await comprobar(lista, () => {
     if (sinDescripcion) throw new Error("no se pudo leer la descripción de la PR");
-    // La PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08): la lanzó quien lanzó
+    // La PR de las tareas de corrección de la validación de las pantallas (HU-CAL-08 del harness): la lanzó quien lanzó
     // el bucle que enlaza.
     const bucle = /^plan\//.test(process.env.PR_RAMA ?? "") ? bucleDelCuerpo(cuerpo) : undefined;
     if (bucle) {

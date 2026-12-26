@@ -204,10 +204,10 @@ describe.skipIf(!CON_SCRIPT)("el script del job «revisor»", () => {
     ["de mantenimiento del kit de evaluación", "diverger/reinicio/123", true],
     ["del plan de una iniciativa", "plan/prestamos", true],
     ["de la aplicación de un cambio", "cambio/prestamos/C-001", true],
-    ["de mantenimiento con una issue en el trailer, como harness#318", "feat/harness-318-revisor", false],
+    ["de mantenimiento con una issue en el trailer, como harness#3", "feat/harness-3-revisor", false],
   ])("la PR %s no es de una tarea: pasa sin preguntar a GitHub", (_caso, rama, conTrailer) => {
     if (conTrailer) tarea();
-    else commit("docs: notas", ["--trailer", "Diverger-Tarea: harness#318"]);
+    else commit("docs: notas", ["--trailer", "Diverger-Tarea: harness#3"]);
     const r = comprobar(rama, []);
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("No es la PR de una tarea");

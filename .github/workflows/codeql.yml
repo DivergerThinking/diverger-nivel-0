@@ -2,11 +2,18 @@ name: codeql
 
 # Análisis del código fuente en busca de vulnerabilidades (SAST). CodeQL es gratuito en los
 # repositorios públicos; en uno privado necesita GitHub Code Security.
+# Cada lunes se repite sobre la rama por defecto, aunque nadie cambie el código (harness#1331, ADR 0100 del harness):
+# el job «revision» repite también npm audit y Trivy, y deja lo que encuentran los tres en una sola issue. Va aquí y no
+# en otro workflow para que las alertas de CodeQL sean siempre las de esta misma configuración, sin duplicados.
+# En un repositorio público, GitHub desactiva los workflows programados tras 60 días sin actividad.
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,3 +33,48 @@ jobs:
           languages: javascript-typescript
           queries: security-extended
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  revision:
+    needs: analizar
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # Para abrir, reescribir o cerrar la issue.
+      security-events: read # Para leer las alertas abiertas de CodeQL.
+    env:
+      # Los mismos que en ci.yml: lo comprueba test/reglas/analisis-semanal.test.ts.
+      TRIVY_VERSION: 0.76.1
+      TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Si la imagen no se construye o Trivy falla, no hay informe y la issue lo dice.
+      - name: Construir la imagen
+        continue-on-error: true
+        run: docker build -t aplicacion:revision .
+      - name: Analizar la imagen con Trivy
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" trivy
+          ./trivy image --severity HIGH,CRITICAL --ignore-unfixed --no-progress --format json --output trivy.json aplicacion:revision
+      # npm audit solo necesita package-lock.json: no hace falta instalar nada.
+      - name: Escribir la issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIVY_JSON: ${{ runner.temp }}/trivy.json
+          CODEQL: ${{ needs.analizar.result }}
+          RAMA: ${{ github.ref_name }}
+          RAMA_BASE: ${{ github.event.repository.default_branch }}
+          REPOSITORIO: ${{ github.repository }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/analisis-semanal.mjs

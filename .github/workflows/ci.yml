@@ -220,7 +220,7 @@ jobs:
 
   # Infraestructura como código (EN-GP-03, ADR 0013 del harness): formato, validación contra el
   # esquema del proveedor y pruebas del plan con el proveedor simulado, con OpenTofu y después con
-  # Terraform, para vigilar la regla de portabilidad del ADR 0013 (solo lo que entienden los dos).
+  # Terraform, para vigilar la regla de portabilidad (ADR 0013 del harness): solo lo que entienden los dos.
   # No entra en GCP ni necesita credenciales; aplicar y detectar la deriva se hace con la sesión de
   # quien aplica.
   infraestructura:

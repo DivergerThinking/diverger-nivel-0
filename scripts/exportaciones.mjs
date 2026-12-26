@@ -5,7 +5,7 @@
 // invertidas justo después de los dos puntos: «- `equipos`: `listarEquipos`, `obtenerEquipo`. Para qué». validate_spec
 // del harness exige esa forma. Aquí se exige al proveedor: cuando su contexto ya no tiene más tareas pendientes que la
 // que se está construyendo, su index.ts exporta cada nombre. Antes no, porque el código que lo responde puede no
-// existir aún, y el plan pone al consumidor detrás de todas las tareas del proveedor (regla 3 del ADR 0012).
+// existir aún, y el plan pone al consumidor detrás de todas las tareas del proveedor (ADR 0012, su regla 3).
 //
 // No depende del modelo del worker: en el nivel 1, con workers sonnet y haiku, equipos no exportó listarEquipos aunque
 // prestamos lo pedía, y la tarea de prestamos se paró (harness#1225). Con esto, falla la del proveedor, que lo arregla.

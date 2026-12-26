@@ -4,10 +4,10 @@
 // o si una ruta es de la aplicación. La versión solo se compara con el CHANGELOG en la propia plantilla: un nivel no
 // tiene CHANGELOG.md, y el de una aplicación es el de la versión de la que salió, porque /diverger:setup actualizar sube
 // plantilla.json pero no el CHANGELOG, que no es una ruta de la plantilla (harness#1478).
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { esLaPlantilla, repositorioPropio } from "./repositorio.js";
 
 const RAIZ = join(import.meta.dirname, "..", "..");
 
@@ -23,21 +23,6 @@ const plantilla = JSON.parse(readFileSync(join(RAIZ, ".diverger", "plantilla.jso
 // Lo que escriben los workers, design o el equipo de la aplicación: nunca es de la plantilla.
 const DE_LA_APLICACION = ["src", "spec", "tests/aceptacion", "web/App.tsx", "web/App.test.tsx", "app/contextos.ts",
   "README.md", "CLAUDE.md", ".claude", ".diverger/settings.json"];
-
-// El repositorio en el que corren los tests: el de GitHub Actions o, en local, el del remoto origin. null si no se sabe,
-// como en el contenedor del worker, que no tiene ni lo uno ni lo otro.
-function repositorioPropio(env: Record<string, string | undefined>, origen: () => string): string | null {
-  if (env.GITHUB_REPOSITORY) return env.GITHUB_REPOSITORY;
-  try {
-    return /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(origen().trim())?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-const propio = repositorioPropio(process.env, () =>
-  execFileSync("git", ["remote", "get-url", "origin"], { cwd: RAIZ, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-const esLaPlantilla = propio?.toLowerCase() === plantilla.repository.toLowerCase();
 
 const dentro = (ruta: string, de: string) => ruta === de || ruta.startsWith(`${de}/`) || de.startsWith(`${ruta}/`);
 

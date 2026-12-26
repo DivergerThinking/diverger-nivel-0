@@ -64,7 +64,7 @@ describe("infraestructura como código", () => {
     expect(problemas).toEqual([]);
   });
 
-  // Criterio negativo de EN-GP-03: un cambio a mano en el servicio aparece en el plan y se
+  // EN-GP-03: un cambio a mano en el servicio aparece en el plan y se
   // revierte. Solo la imagen, que es del despliegue continuo, y los campos con los que gcloud firma
   // el cambio quedan fuera, y las etiquetas con las que Cloud Deploy marca cada revisión, una a una.
   // Ignorar algo más dejaría pasar la deriva. El nombre de la revisión no: ignorarlo hacía que
@@ -105,7 +105,7 @@ describe("infraestructura como código", () => {
     }
   });
 
-  // Regla de portabilidad del ADR 0013 del harness: infra/ solo usa lo que entienden OpenTofu y
+  // Regla de portabilidad (ADR 0013 del harness): infra/ solo usa lo que entienden OpenTofu y
   // Terraform, así que el mismo job lo inicia, valida y prueba también con Terraform.
   it("el CI pasa también Terraform, con su suma comprobada y sin el fichero de bloqueo de OpenTofu", () => {
     const ci = leer(".github/workflows/ci.yml");

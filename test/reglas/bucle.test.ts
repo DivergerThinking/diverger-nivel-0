@@ -70,7 +70,7 @@ describe("workflow del bucle desatendido", () => {
     expect(bucle).not.toContain('--max-workers "$MAX_WORKERS" --project');
   });
 
-  it("pasa al núcleo el perfil de modelos con que se lanzó, que lo comprueba (harness HU-GP-04, ADR 0089)", () => {
+  it("pasa al núcleo el perfil de modelos con que se lanzó, que lo comprueba (HU-GP-04 del harness, ADR 0089)", () => {
     expect(WF.on.workflow_dispatch.inputs.perfil).toMatchObject({ required: false, type: "string", default: "" });
     const validar = paso("Validar las entradas").run ?? "";
     expect(validar).toContain('[[ -z "$PERFIL" || "$PERFIL" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$ ]]');
@@ -79,7 +79,7 @@ describe("workflow del bucle desatendido", () => {
     expect(bucle).toContain('[ -n "$PERFIL" ] && opciones+=(--profile "$PERFIL")');
   });
 
-  it("sigue con el identificador de la ejecución de la sesión, el del nombre de su Project (harness HU-GP-06)", () => {
+  it("sigue con el identificador de la ejecución de la sesión, el del nombre de su Project (HU-GP-06 del harness)", () => {
     expect(WF.on.workflow_dispatch.inputs.ejecucion).toMatchObject({ required: false, type: "string", default: "" });
     const validar = paso("Validar las entradas").run ?? "";
     expect(validar).toContain('[[ -z "$EJECUCION" || "$EJECUCION" =~ ^[0-9a-f]{8}$ ]]');

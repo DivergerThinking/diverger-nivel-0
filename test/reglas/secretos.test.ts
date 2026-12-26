@@ -25,7 +25,7 @@ describe("secretos.yml", () => {
   });
 
   it("no da por clave un identificador de historia o tarea", () => {
-    for (const id of ["HU-EQU-01-equipos", "HU-API-03-prestamos", "EN-OPS-04"]) {
+    for (const id of ["HU-EQU-01-equipos", "HU-API-03-prestamos", "EN-APP-04"]) {
       expect(excepcion().test(id), id).toBe(true);
     }
   });
