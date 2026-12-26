@@ -1,4 +1,4 @@
-// Worker de cada tarea (EN-EJE-02, contrato del ADR 0016 del harness): lo que se puede comprobar del
+// Worker de cada tarea, con su contrato (EN-EJE-02 y ADR 0016 del harness): lo que se puede comprobar del
 // workflow sin GitHub. Primero su forma (lanzamiento, permisos, topes, orden de los pasos) y después
 // los pasos que no necesitan GitHub ni a Claude, ejecutados con bash sobre un repositorio de juguete.
 // Los que usan jq se saltan donde no está (en el runner del CI sí está).
@@ -67,10 +67,10 @@ describe("forma del workflow del worker", () => {
     expect(Object.keys(entradas)).toEqual(["initiative", "task", "max-usd", "run", "attempt", "previous", "model", "profile"]);
     const opcionales = ["max-usd", "attempt", "previous", "model", "profile"];
     for (const entrada of Object.entries(entradas).filter(([nombre]) => !opcionales.includes(nombre)).map(([, valor]) => valor)) expect(entrada).toMatchObject({ required: true, type: "string" });
-    // Escalera de reintentos (harness ADR 0029): sin ellas, es el primer intento.
+    // Escalera de reintentos (ADR 0029 del harness): sin ellas, es el primer intento.
     expect(entradas.attempt).toMatchObject({ required: false, type: "string", default: "1" });
     expect(entradas.previous).toMatchObject({ required: false, type: "string", default: "" });
-    // El perfil de modelos de la ejecución (harness HU-GP-04): sin él, el modelo de siempre.
+    // El perfil de modelos de la ejecución (HU-GP-04 del harness): sin él, el modelo de siempre.
     expect(entradas.model).toMatchObject({ required: false, type: "string", default: "" });
     expect(entradas.profile).toMatchObject({ required: false, type: "string", default: "" });
   });
@@ -427,7 +427,7 @@ describe("forma del workflow del worker", () => {
     expect(MODELO_SH).toContain('rm -f "$RUNNER_TEMP/cubierta"');
   });
 
-  it("la escalera de reintentos: lee el diagnóstico del job anterior sin token en env y deja siempre el suyo (harness ADR 0029)", () => {
+  it("la escalera de reintentos: lee el diagnóstico del job anterior sin token en env y deja siempre el suyo (ADR 0029 del harness)", () => {
     const diagnostico = PASOS.filter((p) => p.with?.name === "diverger-diagnostico");
     expect(diagnostico).toHaveLength(2);
     const [descarga, subida] = diagnostico;
@@ -770,7 +770,7 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("worktree del worker", () => {
       expect(ejecutar("Comprobar la tarea").motivo).toBe("El modelo del rol Desarrollador «$(id)» no es válido");
     });
 
-    it("el modelo del perfil de la ejecución manda sobre settings.json, sin editarlo (harness HU-GP-04)", () => {
+    it("el modelo del perfil de la ejecución manda sobre settings.json, sin editarlo (HU-GP-04 del harness)", () => {
       escribir(repo, ".diverger/settings.json", { mode: "yolo", models: { developer: "claude-opus-5-5" } });
       const r = ejecutar("Comprobar la tarea", { MODELO_PERFIL: "claude-haiku-5-5", PERFIL: "haiku" });
       expect(r.codigo).toBe(0);
@@ -1714,7 +1714,7 @@ cat "$RUNNER_TEMP/respuesta-claude"`);
     expect(r.motivo).toBe("El worker se ha parado: BLOQUEADA: hace falta cambiar spec/");
   });
 
-  // El worker de diverger-nivel-1#168 corrigió el lint y terminó con «BLOQUEADA: no aplica, la tarea sigue construida»:
+  // Un worker (diverger-nivel-1#168) corrigió el lint y terminó con «BLOQUEADA: no aplica, la tarea sigue construida»:
   // usó el marcador para decir que no estaba bloqueado, y la tarea se quedó bloqueada sin pasar las comprobaciones.
   it.each([
     "BLOQUEADA: no aplica, la tarea sigue construida; falta confirmar que el resto de `npm run check` pasa.",
@@ -1965,7 +1965,7 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
     expect(readFileSync(registro, "utf8")).not.toMatch(/^run /m);
   });
 
-  // harness HU-CAL-09 (ADR 0093): después de npm run check, fuera del contenedor, pantallas_tarea.py del núcleo comprueba
+  // HU-CAL-09 y ADR 0093: después de npm run check, fuera del contenedor, pantallas_tarea.py del núcleo comprueba
   // que web/ tiene las pantallas y operaciones de la tarea. Lo que falta va al log, que recibe el intento siguiente.
   function pantallasFalsas(codigo: number, mensaje = ""): string {
     const script = join(dir, ".diverger-dev", "plugins", "diverger", "server", "pantallas_tarea.py");
@@ -2018,7 +2018,7 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
   });
 
   it("con un núcleo sin pantallas_tarea.py, avisa y no lo comprueba", () => {
-    // Un DIVERGER_HARNESS_REF de antes de HU-CAL-09: el worker sigue como antes.
+    // Un DIVERGER_HARNESS_REF de antes de esa comprobación: el worker sigue como antes.
     const r = comprobar(1);
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("no se comprueban las pantallas de la tarea");
@@ -2037,7 +2037,7 @@ describe.skipIf(!HAY_BASH || !HAY_GIT)("comprobaciones del worker en su contened
   });
 });
 
-// W10 de EN-SEC-03 (harness#1245): revocar-token.sh con un curl falso que anota lo que pide y responde lo que se le diga.
+// revocar-token.sh (W10 de EN-SEC-03, harness#1245), con un curl falso que anota lo que pide y responde lo que se le diga.
 describe.skipIf(!HAY_BASH)("revocar un token de la App antes del modelo", () => {
   const SCRIPT_REVOCAR = join(RAIZ, ".github", "diverger", "revocar-token.sh");
 

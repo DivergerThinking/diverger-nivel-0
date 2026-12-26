@@ -116,20 +116,20 @@ describe.skipIf(!HAY_GIT)("la PR de una tarea y la suite de aceptación", () => 
   it("las ramas de mantenimiento del harness no son tareas: el reinicio borra la suite", () => {
     rmSync(join(repo, "tests/aceptacion/prestamo.feature"));
     commit("chore: reinicio de diverger-nivel-0", ["--trailer", "Diverger-Rol: Evaluación", "--trailer",
-      "Diverger-Tarea: EN-GP-06"]);
+      "Diverger-Tarea: EN-APP-06"]);
     const reinicio = comprobar("diverger/reinicio/12345");
     expect(reinicio.codigo).toBe(0);
     expect(reinicio.salida).toBe("modificada=true\n");
     expect(comprobar("diverger/ajustes/7").codigo).toBe(0);
     // Solo esas dos formas: cualquier otra rama con el trailer es la PR de una tarea.
     expect(comprobar("diverger/reinicio/abc").codigo).toBe(1);
-    expect(comprobar("diverger/nivel-0/EN-GP-06").codigo).toBe(1);
+    expect(comprobar("diverger/nivel-0/EN-APP-06").codigo).toBe(1);
   });
 
   it("la PR del plan de una iniciativa, en plan/<iniciativa>, no es de una tarea: trae la suite nueva (harness#696)", () => {
     escribir("tests/aceptacion/prestamo.feature", "# language: es\nCaracterística: Prestar, del plan\n");
     commit("chore: el plan de prestamo-de-equipos", ["--trailer", "Diverger-Rol: Arquitecto", "--trailer",
-      "Diverger-Tarea: harness#212"]);
+      "Diverger-Tarea: harness#2"]);
     const plan = comprobar("plan/prestamo-de-equipos");
     expect(plan.codigo).toBe(0);
     expect(plan.salida).toBe("modificada=true\n");

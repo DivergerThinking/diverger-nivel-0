@@ -233,6 +233,15 @@ jobs:
           DIVERGER_ID_TOKEN_IT: ${{ steps.auth-it.outputs.id_token }}
           DIVERGER_ID_TOKEN_EMPLEADO: ${{ steps.auth-empleado.outputs.id_token }}
         run: bash .github/diverger/recorrido.sh recorrer
+      # La suite de aceptación generada, los mismos pasos que en el CI, contra la API desplegada (harness#1098). Informa:
+      # no cambia el resultado del recorrido. Va en este job porque es el único con las cuentas de validación.
+      - name: Suite de aceptación en staging
+        if: ${{ !cancelled() && steps.auth-empleado.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          DIVERGER_ID_TOKEN_IT: ${{ steps.auth-it.outputs.id_token }}
+          DIVERGER_ID_TOKEN_EMPLEADO: ${{ steps.auth-empleado.outputs.id_token }}
+        run: node scripts/suite-staging.mjs "$TRABAJO/resultado/suite.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

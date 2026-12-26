@@ -1,7 +1,7 @@
 name: diverger-worker
 run-name: diverger-worker ${{ inputs.task }} ${{ inputs.run }}
 
-# Worker de una tarea del plan (EN-EJE-02, contrato del ADR 0016 del harness). Lo lanza el bucle
+# Worker de una tarea del plan, con su contrato (EN-EJE-02 y ADR 0016 del harness). Lo lanza el bucle
 # desatendido con un workflow_dispatch en la rama base, una vez por tarea. Éxito: el job termina con
 # una PR abierta desde diverger/<iniciativa>/<tarea> que marca la tarea como hecha. Fallo: termina
 # sin PR y su resumen dice por qué.

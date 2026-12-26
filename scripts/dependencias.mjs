@@ -3,8 +3,6 @@
 //   - ci-roto: el CI de una PR de Dependabot ha fallado. Abre la issue TITULO_CI o, si ya está abierta, la alimenta con
 //     un comentario, para que alguien corrija la PR o la cierre. Lee PRS (los pull_requests de la ejecución, en JSON),
 //     RAMA y EJECUCION (su enlace) del entorno.
-//   - auditoria: la revisión semanal. Ejecuta npm audit con las excepciones de .github/diverger/excepciones-sca.json y,
-//     si algo pondría el CI en rojo o una excepción caduca en pocos días, abre o alimenta la issue TITULO_AUDITORIA.
 //   - aplazada: una persona ha cerrado sin integrar una PR de Dependabot. La actualización no desaparece: queda como
 //     una tarea, una issue «Actualización aplazada: …» con apartados fijos (qué está por debajo, por qué se aplaza, su
 //     valoración, cuándo se retoma y cómo se cierra), con los datos que se pueden sacar solos: las versiones y los
@@ -17,16 +15,13 @@
 // interpola en una orden: va como argumento.
 import { execFileSync } from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { EXCEPCIONES, ejecutarNpmAudit, evaluar, porCaducar } from "./auditar-dependencias.mjs";
+import { ejecutarNpmAudit } from "./auditar-dependencias.mjs";
 
 export const TITULO_CI = "Una actualización de dependencias rompe el CI";
-export const TITULO_AUDITORIA = "La auditoría de dependencias necesita atención";
 export const TITULO_ESTADO = "Estado de las dependencias";
 export const PREFIJO_APLAZADA = "Actualización aplazada: ";
 export const ETIQUETA = "dependencies";
-const MAX_LINEAS = 30;
 const MAX_FILAS = 200;
 const GRAVEDADES = ["critical", "high", "moderate", "low", "info"];
 const PALABRAS = { critical: "crítica", high: "alta", moderate: "moderada", low: "baja", info: "informativa" };
@@ -196,24 +191,6 @@ export function cuerpoCiRoto({ prs, rama, ejecucion }) {
   ].join("\n");
 }
 
-/** El texto de la revisión semanal, o null si no hay nada que avisar. */
-export function cuerpoAuditoria({ errores, porCaducar: caducan, hoy }) {
-  const lineas = [...(errores ?? []), ...(caducan ?? [])];
-  if (!lineas.length) return null;
-  const mostradas = lineas.slice(0, MAX_LINEAS).map((l) => `- ${l}`);
-  if (lineas.length > MAX_LINEAS) mostradas.push(`- Y ${lineas.length - MAX_LINEAS} más.`);
-  return [
-    `La revisión de las dependencias del ${hoy} ha encontrado esto:`,
-    "",
-    ...mostradas,
-    "",
-    "Si no se arregla, el CI de la próxima PR se pondrá en rojo. Actualiza la dependencia o, si no hay versión corregida, " +
-      `renueva la excepción con su motivo en \`${EXCEPCIONES}\` (ADR 0072 del harness).`,
-    "",
-    "Esta issue la abre `.github/workflows/dependencias.yml` cada semana. Si sigue abierta, cada revisión se añade aquí como comentario.",
-  ].join("\n");
-}
-
 /** Abre la issue con ese título o, si ya hay una abierta con el mismo título, le añade el texto como comentario. */
 export function avisar({ titulo, cuerpo, gh, etiqueta }) {
   const abiertas = JSON.parse(gh(["issue", "list", "--state", "open", "--search", `${titulo} in:title`,
@@ -253,7 +230,7 @@ function ghDelRunner(argumentos) {
 }
 
 export function principal(modo, { entorno = process.env, gh = ghDelRunner, auditar = ejecutarNpmAudit,
-  leer = (ruta) => readFileSync(ruta, "utf8"), anticuadas = ejecutarNpmOutdated } = {}) {
+  anticuadas = ejecutarNpmOutdated } = {}) {
   if (modo === "aplazada") {
     const titulo = String(entorno.TITULO ?? "");
     const act = actualizacionDeTitulo(titulo);
@@ -297,25 +274,7 @@ export function principal(modo, { entorno = process.env, gh = ghDelRunner, audit
     }
     return avisar({ titulo: TITULO_CI, cuerpo: cuerpoCiRoto({ prs, rama: entorno.RAMA, ejecucion: entorno.EJECUCION }), gh });
   }
-  if (modo === "auditoria") {
-    const hoy = entorno.AUDITORIA_HOY || new Date().toISOString().slice(0, 10);
-    const auditoria = JSON.parse(auditar());
-    const errores = [];
-    let fichero = { excepciones: [] };
-    if (auditoria?.error || typeof auditoria?.vulnerabilities !== "object" || auditoria.vulnerabilities === null) {
-      errores.push(`No se ha podido auditar las dependencias: ${auditoria?.error?.summary ?? "npm audit no dio un resultado"}`);
-    } else {
-      try {
-        fichero = JSON.parse(leer(EXCEPCIONES));
-      } catch {
-        errores.push(`No se puede leer ${EXCEPCIONES}, o no es un JSON válido`);
-      }
-      if (!errores.length) errores.push(...evaluar(auditoria, fichero, hoy).errores);
-    }
-    const cuerpo = cuerpoAuditoria({ errores, porCaducar: porCaducar(fichero, hoy), hoy });
-    return cuerpo ? avisar({ titulo: TITULO_AUDITORIA, cuerpo, gh }) : { issue: null, nueva: false };
-  }
-  throw new Error(`Modo desconocido: ${modo}. Usa ci-roto, auditoria, aplazada o estado.`);
+  throw new Error(`Modo desconocido: ${modo}. Usa ci-roto, aplazada o estado.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

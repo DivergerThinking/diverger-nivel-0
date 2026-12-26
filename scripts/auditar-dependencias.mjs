@@ -28,6 +28,13 @@ function dia(fecha) {
   return new Date(ms).toISOString().slice(0, 10) === fecha ? ms / 86_400_000 : NaN;
 }
 
+/** Lo que npm sabe de la corrección: la versión del paquete que hay que subir, el rango afectado o que no la hay. */
+function arregloDe(corregible, rango) {
+  if (corregible && typeof corregible === "object") return ` Lo corrige ${corregible.name} ${corregible.version}.`;
+  if (corregible === true) return ` Lo corrige \`npm audit fix\`${rango ? `, con una versión fuera de ${rango}` : ""}.`;
+  return corregible === false ? " Sin versión corregida." : "";
+}
+
 /** Los avisos altos y críticos de una salida de `npm audit --json`, uno por identificador. */
 export function avisosGraves(auditoria) {
   const avisos = new Map();
@@ -36,7 +43,8 @@ export function avisosGraves(auditoria) {
     for (const via of Array.isArray(paquete?.via) ? paquete.via : []) {
       if (typeof via !== "object" || via === null || !GRAVES.includes(via.severity)) continue;
       const id = String(via.url ?? "").split("/").pop() || String(via.source ?? via.title);
-      if (!avisos.has(id)) avisos.set(id, { id, paquete: via.name ?? paquete.name, gravedad: via.severity, titulo: via.title ?? "" });
+      if (!avisos.has(id)) avisos.set(id, { id, paquete: via.name ?? paquete.name, gravedad: via.severity, titulo: via.title ?? "",
+        arreglo: arregloDe(paquete.fixAvailable, via.range) });
     }
   }
   return [...avisos.values()].sort((a, b) => a.id.localeCompare(b.id));
@@ -93,7 +101,7 @@ export function evaluar(auditoria, fichero, hoy, ruta = EXCEPCIONES) {
   for (const a of graves) {
     const e = excepciones.get(a.id);
     if (!e) {
-      errores.push(`Vulnerabilidad ${a.gravedad} sin excepción: ${a.paquete} (${a.id}): ${a.titulo}. Actualiza la dependencia o, ` +
+      errores.push(`Vulnerabilidad ${a.gravedad} sin excepción: ${a.paquete} (${a.id}): ${a.titulo}.${a.arreglo} Actualiza la dependencia o, ` +
         `si no hay versión corregida, añade una excepción con su motivo y su caducidad en ${ruta}`);
     } else if (dia(e.caduca) < dia(hoy)) {
       errores.push(`La excepción de ${a.id} (${e.paquete}) caducó el ${e.caduca}: actualiza la dependencia o renuévala con su motivo en ${ruta}`);

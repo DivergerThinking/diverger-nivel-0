@@ -240,7 +240,7 @@ function commitDeMantenimiento(trailers: string[] | undefined): void {
 }
 
 function trailersDeMantenimiento(iniciadoPor: string, id = PERSONAS[iniciadoPor]?.id ?? 1): string[] {
-  return ["Diverger-Rol: Evaluación", "Diverger-Modelo: ninguno", "Diverger-Tarea: EN-GP-06",
+  return ["Diverger-Rol: Evaluación", "Diverger-Modelo: ninguno", "Diverger-Tarea: EN-APP-06",
     `Diverger-Iniciado-por: ${iniciadoPor}`, `Co-authored-by: ${iniciadoPor} <${String(id)}+${iniciadoPor}@users.noreply.github.com>`];
 }
 
@@ -447,7 +447,7 @@ describe.skipIf(!HAY_GIT)("«Lanzado por» en la descripción de la PR del harne
   });
 });
 
-describe.skipIf(!HAY_GIT)("PR de las tareas de corrección de la validación de las pantallas (harness HU-CAL-08)", () => {
+describe.skipIf(!HAY_GIT)("PR de las tareas de corrección de la validación de las pantallas (HU-CAL-08 del harness)", () => {
   const LANZADO_POR_JOSELCS = { ejecuciones: lanzadoPorElBucle("joselcs"), usuarios: PERSONAS };
   const CUERPO_CORRECCION = `Tareas de corrección de \`prestamos\`.\n\nLanzado por @joselcs. Bucle: https://github.com/${REPO}/actions/runs/800\n`;
 

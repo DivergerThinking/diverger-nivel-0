@@ -263,7 +263,7 @@ describe.skipIf(!HAY_GIT)("la PR de una tarea y los ficheros de tareas", () => {
   it("la PR de mantenimiento de un agente, con una issue en el trailer, no es de una tarea (plantilla#53)", () => {
     escribir(".github/workflows/diverger-bucle.yml", "name: bucle\n");
     commit("fix: sin max-workers, el bucle usa maxCodeWorkers (harness#695)", ["--trailer", "Diverger-Rol: Desarrollador",
-      "--trailer", "Diverger-Modelo: claude-opus-5-5", "--trailer", "Diverger-Tarea: harness#695"]);
+      "--trailer", "Diverger-Modelo: claude-opus-5-5", "--trailer", "Diverger-Tarea: harness#6"]);
     const r = comprobar("fix/695-max-workers");
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("No es la PR de una tarea");
@@ -285,7 +285,7 @@ describe.skipIf(!HAY_GIT)("la PR de una tarea y los ficheros de tareas", () => {
     const r = comprobar("chore/reabrir-ta-003");
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("No es la PR de una tarea");
-    commit("chore: reinicio", ["--allow-empty", "--trailer", "Diverger-Rol: Evaluación", "--trailer", "Diverger-Tarea: EN-GP-06"]);
+    commit("chore: reinicio", ["--allow-empty", "--trailer", "Diverger-Rol: Evaluación", "--trailer", "Diverger-Tarea: EN-APP-06"]);
     expect(comprobar("diverger/reinicio/12345").codigo).toBe(0);
     expect(comprobar("diverger/ajustes/7").codigo).toBe(0);
     // Solo esas formas: con letras es la rama de un worker.
@@ -293,7 +293,7 @@ describe.skipIf(!HAY_GIT)("la PR de una tarea y los ficheros de tareas", () => {
   });
 
   describe("la PR del plan de una iniciativa, en plan/<iniciativa>", () => {
-    const PLAN = ["--trailer", "Diverger-Rol: Arquitecto", "--trailer", "Diverger-Tarea: harness#212"];
+    const PLAN = ["--trailer", "Diverger-Rol: Arquitecto", "--trailer", "Diverger-Tarea: harness#2"];
 
     it("da de alta tareas en pending y puede cambiar las que ya existen sin tocar su estado", () => {
       tarea("TA-020");

@@ -102,7 +102,7 @@ async function personaDelBucle({ api, repo, iniciativa, bucle }) {
 
 /**
  * Persona que lanzó la ejecución `ejecucion` de diverger-bucle.yml de `iniciativa`: la de las PR de las tareas de
- * corrección que abre su validación de las pantallas (harness HU-CAL-08, ADR 0093). Comprueba con los datos de GitHub
+ * corrección que abre su validación de las pantallas (HU-CAL-08 del harness, ADR 0093). Comprueba con los datos de GitHub
  * que la ejecución es del bucle y de esa iniciativa. Lanza un Error con el motivo si no se puede saber.
  */
 export async function quienLanzoElBucle({ api, repo, ejecucion, iniciativa }) {
@@ -119,7 +119,7 @@ export async function quienLanzoElBucle({ api, repo, ejecucion, iniciativa }) {
 /**
  * La ejecución de diverger-plan.yml que abrió la PR del plan de `iniciativa` (plan/<iniciativa>, o con el sufijo
  * numérico que da el núcleo cuando esa rama ya existía), la última anterior al bucle. Su actor es quien subió la rama.
- * Desde harness#1153 la lanza launch_unattended en la rama base (workflow_dispatch), y la rama del plan es su entrada,
+ * Ahora la lanza launch_unattended en la rama base (workflow_dispatch), y la rama del plan es su entrada,
  * que da su título «diverger-plan <rama>»; antes corría con el push de la rama (head_branch), y se siguen aceptando.
  * Lanza un Error si no hay ninguna: un bucle lanzado con el GITHUB_TOKEN sin un plan subido antes no es de nadie.
  */
@@ -201,7 +201,7 @@ export function apiDeGitHub(token = process.env.GH_TOKEN ?? process.env.GITHUB_T
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  // Con --bucle, la ejecución es la del bucle y no la del worker (la validación de las pantallas, harness HU-CAL-08).
+  // Con --bucle, la ejecución es la del bucle y no la del worker (la validación de las pantallas, HU-CAL-08 del harness).
   const bucle = process.argv[2] === "--bucle";
   const [ejecucion, iniciativa] = process.argv.slice(bucle ? 3 : 2);
   const repo = process.env.GITHUB_REPOSITORY ?? "";

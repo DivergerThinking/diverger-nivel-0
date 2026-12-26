@@ -1,4 +1,4 @@
-// La PR de cada tarea cierra su subissue (harness EN-EJE-05, ADR 0061 del harness): el job del worker escribe
+// La PR de cada tarea cierra su subissue (EN-EJE-05 y ADR 0061 del harness): el job del worker escribe
 // «Closes #n» con la subissue de la tarea, que sale de providers.github.items de backlog.json, y solo si ese backlog se
 // publicó en este repositorio. Sin subissue, la PR no lleva ningún «Closes».
 import { spawnSync } from "node:child_process";
@@ -54,9 +54,9 @@ describe("la PR del job del worker cierra la subissue de su tarea", () => {
 });
 
 describe.skipIf(!HAY_JQ)("el número de la subissue", () => {
-  it("la tarea con su subissue #42: la PR la cierra", () => {
-    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 42 }, "HU-SOL-02": { number: 12 } }))).toBe("Closes #42");
-    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 42 } }), "Acme/Prestamos")).toBe("Closes #42");
+  it("la tarea con su subissue #4: la PR la cierra", () => {
+    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 4 }, "HU-SOL-02": { number: 12 } }))).toBe("Closes #4");
+    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 4 } }), "Acme/Prestamos")).toBe("Closes #4");
   });
 
   it("sin subissue no cierra nada: destino local, plan sin publicar o sin backlog", () => {
@@ -67,7 +67,7 @@ describe.skipIf(!HAY_JQ)("el número de la subissue", () => {
   });
 
   it("un backlog publicado en otro repositorio no cierra nada", () => {
-    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 42 } }, "otro"))).toBe("");
+    expect(closes(publicado({ "HU-SOL-02-prestamos": { number: 4 } }, "otro"))).toBe("");
   });
 
   it("un número que no es un entero positivo no se escribe", () => {

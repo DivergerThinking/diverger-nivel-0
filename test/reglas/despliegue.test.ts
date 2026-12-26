@@ -116,7 +116,7 @@ describe("despliegue en staging", () => {
     }
   });
 
-  // EN-FM-03, ADR 0020 del harness: sin GOOGLE_CLIENT_ID la API protegida responde 503 a todos, y el
+  // EN-FM-03 y ADR 0020: sin GOOGLE_CLIENT_ID la API protegida responde 503 a todos, y el
   // validador en staging pide su token de identidad con esa audiencia.
   it("staging tiene el ID del cliente OAuth de Google", () => {
     const staging = leer("infra/staging.tfvars");
@@ -214,7 +214,7 @@ describe("los workers no pueden desplegar", () => {
     }
   });
 
-  // ADR 0007, revisado el 30/10/2026: un worker puede tener id-token para la telemetría, pero en GCP
+  // Revisado el 30/10/2026 (ADR 0007): un worker puede tener id-token para la telemetría, pero en GCP
   // solo puede pedir la cuenta de telemetría, que solo escribe logs y métricas.
   it("un job que lanza Claude Code con id-token solo pide la cuenta de telemetría", () => {
     const conAgente = todos.filter(({ cuerpo }) => /anthropics\/claude-code-action|\bclaude -p\b|@anthropic-ai\/claude-code/.test(cuerpo));
@@ -235,7 +235,7 @@ describe("los workers no pueden desplegar", () => {
 // secreto del environment diverger-app, que solo admite la rama main, y no del repositorio. Un workflow subido en otra
 // rama no la lee: GitHub solo da los secretos de un environment a los jobs que lo nombran, y compara su regla de ramas
 // con el GITHUB_REF de la ejecución. Con deployment: false no se crea un despliegue en cada job; que la regla de ramas
-// siga valiendo así lo da a entender GitHub, y lo comprobará la prueba real de harness#660, todavía pendiente.
+// siga valiendo así lo da a entender GitHub, y lo comprobará una prueba real, todavía pendiente (harness#660).
 describe("la clave de la App solo en el environment diverger-app", () => {
   const todos = workflows.flatMap(({ nombre, texto }) =>
     Object.entries(jobs(texto)).map(([job, cuerpo]) => ({ nombre, job, cuerpo })),
@@ -243,7 +243,7 @@ describe("la clave de la App solo en el environment diverger-app", () => {
   const BLOQUE_APP = /^ {4}environment:\n {6}name: diverger-app\n {6}deployment: false$/m;
 
   // Ningún job usa la clave fuera de diverger-app: el job abrir de diverger-plan.yml corría con el push de una rama
-  // plan/**, con la versión del workflow de esa rama, y desde harness#1153 se lanza en la rama base.
+  // plan/**, con la versión del workflow de esa rama, y ahora se lanza en la rama base (harness#1153).
   it("diverger-plan.yml no se dispara con el push de una rama, que ejecutaría el workflow de esa rama", () => {
     const texto = workflows.find(({ nombre }) => nombre === "diverger-plan.yml")?.texto ?? "";
     expect(texto, "diverger-plan.yml").not.toBe("");
