@@ -92,7 +92,7 @@ jobs:
           persist-credentials: false
       - name: Token de lectura del núcleo
         id: token-nucleo
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -111,7 +111,7 @@ jobs:
             plugins/diverger-quality
       - name: Plan de pruebas
         run: bash .github/diverger/recorrido.sh plan
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       # Sin ningún modelo ni clave: el recorrido sale del plan y del contrato de pantallas (harness#1342).
@@ -167,7 +167,7 @@ jobs:
           persist-credentials: false
       - name: Token de lectura del núcleo
         id: token-nucleo
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -219,7 +219,7 @@ jobs:
           id_token_audience: ${{ steps.audiencia.outputs.cliente }}
           id_token_include_email: true
           create_credentials_file: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       # Playwright y su Chromium, con la versión fijada en package-lock.json (ADR 0059 del harness).
@@ -279,7 +279,7 @@ jobs:
           persist-credentials: false
       - name: Token de lectura del núcleo
         id: token-nucleo
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -305,7 +305,7 @@ jobs:
         with:
           name: diverger-resultado-${{ inputs.initiative }}-${{ inputs.intento }}
           path: ${{ env.TRABAJO }}/resultado
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Instalar Claude Code
@@ -375,7 +375,7 @@ jobs:
           persist-credentials: false
       - name: Token de lectura del núcleo
         id: token-nucleo
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -431,7 +431,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 90
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.decidir.outputs.siguiente == 'corregir'
         with:
           node-version: "22"
@@ -446,7 +446,7 @@ jobs:
             || { echo "::error::No se sabe quién lanzó el bucle"; exit 1; }
           jq -r '"login=\(.login)", "id=\(.id)", "nombre=\(.nombre)"' <<< "$persona" >> "$GITHUB_OUTPUT"
       # El token se pide al final, con la decisión tomada. Solo contenido y PR de este repositorio, como el del worker.
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: token
         if: steps.decidir.outputs.siguiente == 'corregir'
         with:

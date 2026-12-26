@@ -1,0 +1,35 @@
+# Actualizaciones de dependencias de la aplicación (harness#1100, ADR 0100 del harness). Una aplicación en mantenimiento
+# que nadie toca se queda atrás, y su CI se pone en rojo solo el día que sale un aviso nuevo de npm audit o caduca una
+# excepción (ADR 0072 del harness). Dependabot propone cada semana las actualizaciones en una PR, que pasa por el CI de
+# la aplicación y se integra según su política de aprobación. Si su CI falla, dependencias.yml abre una issue o la
+# alimenta. Las actualizaciones de seguridad de Dependabot se activan en los ajustes del repositorio, no aquí.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    # Las menores y los parches, en una sola PR por semana; una versión mayor va en su propia PR.
+    groups:
+      menores:
+        update-types: [minor, patch]
+    # Los tipos de Node siguen a la versión de Node con la que corre la aplicación (.nvmrc, Dockerfile y engines): con
+    # los de una versión más nueva compilaría código que usa funciones que no tiene (harness#1466). Se suben a mano,
+    # cuando sube Node.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(actions)"
+    groups:
+      acciones:
+        patterns: ["*"]
