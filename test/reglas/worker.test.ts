@@ -509,7 +509,7 @@ describe("forma del workflow del worker", () => {
     expect(existsSync(join(RAIZ, ".github", "telemetria", "collector.yaml"))).toBe(true);
   });
 
-  it("las variables del exportador van en la configuración gestionada, sin el texto de prompts ni respuestas", () => {
+  it("las variables del exportador van en la configuración gestionada, sin el texto de prompts ni respuestas y con los argumentos de las herramientas", () => {
     const gestionada = paso("Configuración gestionada");
     expect(gestionada["working-directory"]).toBeUndefined();
     expect(gestionada.run).toContain("sudo tee /etc/claude-code/managed-settings.json");
@@ -520,7 +520,9 @@ describe("forma del workflow del worker", () => {
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4317",
       OTEL_LOG_USER_PROMPTS: "0",
       OTEL_LOG_ASSISTANT_RESPONSES: "0",
-      OTEL_LOG_TOOL_DETAILS: "0",
+      // Los argumentos de las herramientas (el fichero, el patrón que busca) los enseña la vista en directo del
+      // backoffice del harness (harness#1083, ADR 0108 y ADR 0007 del harness).
+      OTEL_LOG_TOOL_DETAILS: "1",
     });
   });
 

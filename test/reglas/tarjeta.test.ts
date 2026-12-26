@@ -81,10 +81,17 @@ describe("forma de diverger-tarjeta.yml", () => {
     expect(paso("token-issues").with?.repositories).toBe("${{ github.event.repository.name }}");
     expect(paso("Historia hecha").env?.GH_TOKEN).toBe("${{ steps.token-issues.outputs.token }}");
     expect(paso("Historia hecha").run).toContain('python3 "$HISTORIAS_PY"');
+    // harness#1423: la tarjeta de la historia hecha la mueve el token del Project, no el de las issues, con
+    // worker-tarjeta.sh y la historia que dice historias.py --done-story, después de cerrar su issue.
+    const historia = paso("Tarjeta de la historia a Hecho");
+    expect(historia.env?.GH_TOKEN).toBe("${{ steps.token-tarjeta.outputs.token }}");
+    expect(historia.run).toContain('python3 "$HISTORIAS_PY" --done-story --initiative "$INICIATIVA" --task "$TAREA_DEL_PLAN"');
+    expect(historia.run).toContain('TAREA="$historia" bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" done');
+    expect(JOB.steps.indexOf(historia)).toBeGreaterThan(JOB.steps.indexOf(paso("Historia hecha")));
   });
 
   it("sin la App o sin el núcleo, el job no falla", () => {
-    for (const nombre of ["token-nucleo", "token-tarjeta", "token-issues", "Historia hecha"]) expect(paso(nombre)["continue-on-error"]).toBe(true);
+    for (const nombre of ["token-nucleo", "token-tarjeta", "token-issues", "Historia hecha", "Tarjeta de la historia a Hecho"]) expect(paso(nombre)["continue-on-error"]).toBe(true);
     const descarga = JOB.steps.find((p) => p.with?.repository);
     expect(descarga?.["continue-on-error"]).toBe(true);
     expect(descarga?.with?.["sparse-checkout"]).toBe("plugins/diverger/server");

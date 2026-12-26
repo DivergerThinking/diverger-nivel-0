@@ -91,7 +91,7 @@ jobs:
         id: token-nucleo
         if: steps.tarea.outputs.tarea != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -113,7 +113,7 @@ jobs:
         id: token-tarjeta
         if: steps.tarea.outputs.tarea != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -141,7 +141,7 @@ jobs:
         id: token-issues
         if: steps.tarea.outputs.tarea != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -165,3 +165,31 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::warning::El número de la PR no es válido"; exit 0; }
           python3 "$HISTORIAS_PY" --repo "$GITHUB_REPOSITORY" --initiative "$INICIATIVA" --task "$TAREA" --pull "$PR" \
             --project "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # La tarjeta de la historia hecha (harness#1423): al cerrar la issue de la historia, su tarjeta se quedaba en la
+      # columna en la que la dejó la publicación, y el tablero enseñaba en «Backlog» historias ya cerradas. historias.py
+      # --done-story dice, sin llamar a GitHub, si todas las tareas del plan de la historia están hechas, y entonces
+      # worker-tarjeta.sh la pasa a «Hecho» con el token del Project, como la de la tarea. Con un núcleo anterior no dice
+      # ninguna historia y no se mueve nada. Nunca falla una integración.
+      - name: Tarjeta de la historia a Hecho
+        if: steps.tarea.outputs.tarea != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.token-tarjeta.outputs.token }}
+          INICIATIVA: ${{ steps.tarea.outputs.iniciativa }}
+          TAREA_DEL_PLAN: ${{ steps.tarea.outputs.tarea }}
+          HISTORIAS_PY: ${{ github.workspace }}/.diverger-nucleo/plugins/diverger/server/historias.py
+          TARJETAS_PY: ${{ github.workspace }}/.diverger-nucleo/plugins/diverger/server/tarjetas.py
+        run: |
+          historia=""
+          if [ -f "$HISTORIAS_PY" ]; then
+            historia=$(python3 "$HISTORIAS_PY" --done-story --initiative "$INICIATIVA" --task "$TAREA_DEL_PLAN" \
+              --project "$GITHUB_WORKSPACE" 2> /dev/null | head -n 1)
+          fi
+          if [ -z "$historia" ]; then
+            echo "La historia de $TAREA_DEL_PLAN no está hecha, o el núcleo no lo dice: su tarjeta no se mueve." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          : > "$RUNNER_TEMP/tarjetas"
+          TAREA="$historia" bash "$GITHUB_WORKSPACE/.github/diverger/worker-tarjeta.sh" done
+          { echo "## diverger-tarjeta $historia"; cat "$RUNNER_TEMP/tarjetas"; } >> "$GITHUB_STEP_SUMMARY"

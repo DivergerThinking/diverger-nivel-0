@@ -16,6 +16,8 @@ import { pathToFileURL } from "node:url";
 export const EXCEPCIONES = ".github/diverger/excepciones-sca.json";
 export const GRAVES = ["high", "critical"];
 export const DIAS_MAXIMOS = 90;
+// Una excepción que caduca en estos días o menos se avisa antes de que ponga el CI en rojo (harness#1100).
+export const DIAS_DE_AVISO = 14;
 const AVISO = /^GHSA(-[0-9a-z]{4}){3}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -69,6 +71,18 @@ export function erroresDeExcepciones(fichero, hoy, ruta = EXCEPCIONES) {
   return errores;
 }
 
+/** Las excepciones en vigor que caducan en DIAS_DE_AVISO días o menos, con el día y lo que hay que hacer. */
+export function porCaducar(fichero, hoy, ruta = EXCEPCIONES) {
+  const excepciones = Array.isArray(fichero?.excepciones) ? fichero.excepciones : [];
+  return excepciones
+    .filter((e) => {
+      const faltan = dia(e?.caduca) - dia(hoy);
+      return faltan >= 0 && faltan <= DIAS_DE_AVISO;
+    })
+    .map((e) => `La excepción de ${e.aviso} (${e.paquete}) caduca el ${e.caduca}: actualiza la dependencia o renuévala ` +
+      `con su motivo en ${ruta} antes de esa fecha, o el CI se pondrá en rojo`);
+}
+
 /** Lo que dice la auditoría con las excepciones: errores que paran el CI, avisos aceptados y excepciones que sobran. */
 export function evaluar(auditoria, fichero, hoy, ruta = EXCEPCIONES) {
   const errores = erroresDeExcepciones(fichero, hoy, ruta);
@@ -94,7 +108,7 @@ export function evaluar(auditoria, fichero, hoy, ruta = EXCEPCIONES) {
 }
 
 /** La salida de `npm audit --json`. npm termina con 1 cuando hay vulnerabilidades, así que su código no se mira. */
-function ejecutarNpmAudit() {
+export function ejecutarNpmAudit() {
   const opciones = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
   // En Windows npm es un .cmd y solo se ejecuta con shell; la orden va entera y es fija, sin argumentos de fuera.
   const r = process.platform === "win32"
@@ -139,6 +153,9 @@ function principal(argumentos) {
   const { errores, aceptados, sobran } = evaluar(auditoria, leerJson(texto, ruta), hoy, opcion("--excepciones") ? EXCEPCIONES : ruta);
   for (const linea of aceptados) console.log(linea);
   for (const linea of sobran) console.log(`::notice::${linea}`);
+  for (const linea of porCaducar(leerJson(texto, ruta), hoy, opcion("--excepciones") ? EXCEPCIONES : ruta)) {
+    console.log(`::warning::${linea}`);
+  }
   if (errores.length) {
     for (const error of errores) console.error(error);
     return 1;
