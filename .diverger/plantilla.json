@@ -1,0 +1,41 @@
+{
+  "repository": "DivergerThinking/diverger-golden-path",
+  "version": "0.3.0",
+  "paths": [
+    ".diverger/plantilla.json",
+    ".github",
+    ".dependency-cruiser.cjs",
+    ".dockerignore",
+    ".gitattributes",
+    ".gitignore",
+    ".nvmrc",
+    "Dockerfile",
+    "app/main.ts",
+    "app/server.test.ts",
+    "app/server.ts",
+    "eslint.config.js",
+    "infra",
+    "lib",
+    "package-lock.json",
+    "package.json",
+    "redocly.yaml",
+    "scripts",
+    "test/reglas",
+    "tsconfig.json",
+    "tsconfig.server.json",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "web/ejemplo",
+    "web/index.html",
+    "web/kit",
+    "web/main.tsx",
+    "web/pantallas.ts",
+    "web/sesion.ts"
+  ],
+  "exclude": [
+    ".github/CODEOWNERS",
+    "infra/firestore.indexes.json",
+    "infra/staging.gcs.tfbackend",
+    "infra/staging.tfvars"
+  ]
+}

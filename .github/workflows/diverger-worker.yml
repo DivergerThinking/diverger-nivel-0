@@ -187,7 +187,7 @@ jobs:
       - name: Crear el worktree
         run: git worktree add -b "$RAMA" "$WORKTREE" HEAD
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       # Quién lanzó la ejecución (EN-OPS-06): github.actor de este job o, si lo lanzó el bucle con el GITHUB_TOKEN del
@@ -254,7 +254,7 @@ jobs:
       # token de la App vive mientras corre el modelo. Los plugins quedan fuera del worktree, donde el modelo no puede escribir.
       - name: Token de lectura de diverger-dev
         id: token-dev
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -299,7 +299,7 @@ jobs:
       - name: Token del Project, al empezar
         id: token-tarjeta
         continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
@@ -601,7 +601,7 @@ jobs:
 
       # El token se pide después del worker, así que el modelo nunca lo tiene. Solo contenido y PR:
       # sin Actions (no lanza otros workers) ni Workflows.
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: token
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
@@ -740,7 +740,7 @@ jobs:
       - name: Token del Project, con la PR
         id: token-tarjeta-pr
         continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
