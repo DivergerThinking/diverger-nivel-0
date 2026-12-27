@@ -5,10 +5,10 @@ name: dependencias
 #   - ci-de-dependabot: el CI de una PR de Dependabot ha fallado, así que no se integra sola;
 #   - estado: cada lunes, la issue fija «Estado de las dependencias», con lo que está por debajo de su última versión y
 #     todos los avisos. De los altos y de las excepciones que caducan avisa la revisión semanal de codeql.yml (harness#1331);
-#   - aplazada: una persona cierra sin integrar una PR de Dependabot. La actualización queda como tarea, en una issue
-#     con su valoración (harness#1466). Si la cierra Dependabot, porque otra la sustituye, no es un aplazamiento.
-# pull_request_target corre con el workflow y el código de la rama por defecto, nunca con los de la PR: el checkout no
-# pide su rama.
+#     Antes busca las PR de Dependabot que una persona cerró sin integrar en los últimos 30 días: cada una queda como
+#     tarea, en una issue con su valoración (harness#1466). Si la cerró Dependabot, porque otra la sustituye, no es un
+#     aplazamiento. Se buscan cada semana y no con el evento de la PR (harness#1487): pull_request_target GitHub lo
+#     restringe por defecto en los repositorios públicos, y con pull_request no corre si la PR tiene conflictos.
 # El script es el de la rama por defecto: workflow_run y schedule corren siempre con ella, nunca con el de la PR. Lo que
 # viene de la ejecución llega por env, nunca interpolado en run.
 
@@ -16,8 +16,6 @@ on:
   workflow_run:
     workflows: [ci]
     types: [completed]
-  pull_request_target:
-    types: [closed]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -56,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read # Para buscar las PR de Dependabot cerradas.
       issues: write # Para abrir o comentar la issue.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,6 +63,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      - name: Dejar como tarea las actualizaciones aplazadas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORIO: ${{ github.repository }}
+        run: node scripts/dependencias.mjs aplazadas
       # npm outdated necesita las dependencias instaladas, para saber qué versión hay. Sin scripts de instalación.
       - name: Instalar las dependencias
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -71,29 +75,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/dependencias.mjs estado
-
-  aplazada:
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.merged == false &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.sender.login != 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write # Para abrir o comentar la issue.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-      - name: Dejar la actualización como tarea
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          TITULO: ${{ github.event.pull_request.title }}
-          URL: ${{ github.event.pull_request.html_url }}
-          QUIEN: ${{ github.event.sender.login }}
-        run: node scripts/dependencias.mjs aplazada

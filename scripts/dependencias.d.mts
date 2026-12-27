@@ -8,13 +8,13 @@ export interface Fila { paquete: string; actual: string; deseada: string; ultima
 export function actualizacionDeTitulo(titulo: string): { paquete: string; desde: string; hasta: string } | null;
 export function salto(desde: string, hasta: string): "mayor" | "menor" | "parche";
 export function avisosPorPaquete(auditoria: unknown): Record<string, Aviso[]>;
-export function cuerpoAplazada(datos: { pr?: string; titulo: string; url?: string; quien?: string; avisos?: Aviso[] }): string;
+export function cuerpoAplazada(datos: { pr?: number; titulo: string; url?: string; quien?: string; avisos?: Aviso[] }): string;
 export function desactualizadas(outdated: unknown): Fila[];
 export function cuerpoEstado(datos: { hoy: string; filas: Fila[]; avisos: Record<string, Aviso[]>;
   aplazadas?: { number: number; title: string }[]; errores?: string[] }): string;
 export function ejecutarNpmOutdated(): string;
 export type Gh = (argumentos: string[]) => string;
-export interface Resultado { issue: number | null; nueva: boolean }
+export interface Resultado { issue: number | null; nueva: boolean; abiertas?: (number | null)[] }
 export function cuerpoCiRoto(datos: { prs: unknown; rama?: string; ejecucion?: string }): string;
 export function avisar(datos: { titulo: string; cuerpo: string; gh: Gh; etiqueta?: string }): Resultado;
 export function reescribir(datos: { titulo: string; cuerpo: string; gh: Gh }): Resultado;
