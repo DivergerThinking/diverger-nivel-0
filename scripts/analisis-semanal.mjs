@@ -64,7 +64,7 @@ export function deCodigo(alertas) {
 const APARTADOS = [
   ["dependencias", "Dependencias (npm audit)", "Actualiza la dependencia. Si no hay versión corregida, añade o renueva su excepción, con el motivo, en " +
     `\`${EXCEPCIONES}\` (ADR 0072 del harness).`],
-  ["imagen", "Imagen del contenedor (Trivy)", "Suelen corregirse al construir la imagen otra vez, con la imagen base y los parches de hoy: vuelve a lanzar " +
+  ["imagen", "Imagen del contenedor (Trivy)", "Si es una dependencia de npm, se corrige como en el apartado anterior. Las demás suelen corregirse al construir la imagen otra vez, con la imagen base y los parches de hoy: vuelve a lanzar " +
     "`ci` en la rama por defecto, que construye y despliega. Si sigue saliendo, cambia la versión en el `Dockerfile`."],
   ["codigo", "Código (CodeQL)", "Corrige el código empezando por un test que lo reproduzca, o descarta la alerta con su motivo en la pestaña Security."],
 ];
@@ -105,10 +105,12 @@ export function clavesDe(texto) {
 }
 
 /** Abre, reescribe o cierra la issue. Solo mira las que abrió GitHub Actions: en un repositorio público, otra persona
- * puede abrir una con el mismo título. */
-export function publicar({ titulo, texto, limpia, gh }) {
-  const abiertas = JSON.parse(gh(["issue", "list", "--state", "open", "--app", "github-actions", "--json", "number,title,body", "--limit", "200"]) || "[]");
-  const issue = abiertas.find((i) => i.title === titulo);
+ * puede abrir una con el mismo título. Con la API y no con «gh issue list --app github-actions», que no encuentra
+ * ninguna: cada revisión abría otra issue y no cerraba la anterior. La API da también las PR, que no cuentan. */
+export function publicar({ titulo, texto, limpia, repositorio, gh }) {
+  const consulta = `repos/${repositorio}/issues?state=open&creator=${encodeURIComponent("github-actions[bot]")}&per_page=100`;
+  const abiertas = JSON.parse(gh(["api", "--paginate", "--slurp", consulta])).flat();
+  const issue = abiertas.find((i) => i.title === titulo && !i.pull_request);
   if (!issue) {
     if (limpia) return { issue: null, accion: "ninguna" };
     const url = gh(["issue", "create", "--title", titulo, "--body", texto]).trim();
@@ -157,7 +159,7 @@ export function principal({ entorno = process.env, gh = ghDelRunner, auditar = e
   };
   const limpia = Object.values(resultados).every((r) => !r.error && !r.hallazgos.length);
   const titulo = rama === base ? TITULO : `${TITULO} (rama ${limpio(rama, 100)})`;
-  return publicar({ titulo, texto: cuerpo({ resultados, hoy, rama, ejecucion }), limpia, gh });
+  return publicar({ titulo, texto: cuerpo({ resultados, hoy, rama, ejecucion }), limpia, repositorio, gh });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

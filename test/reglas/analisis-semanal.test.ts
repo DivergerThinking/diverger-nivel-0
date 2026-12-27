@@ -20,7 +20,7 @@ const TRIVY_GRAVE = { SchemaVersion: 2, Results: [{ Vulnerabilities: [
 const alerta = (nivel: string, number = 5) => ({ number, html_url: "https://github.com/acme/app/security/code-scanning/5",
   rule: { description: "Inyección", security_severity_level: nivel }, most_recent_instance: { location: { path: "src/a.ts", start_line: 9 } } });
 
-interface Datos { npm?: unknown; trivy?: unknown; alertas?: unknown[]; abiertas?: { number: number; title: string; body: string }[];
+interface Datos { npm?: unknown; trivy?: unknown; alertas?: unknown[]; abiertas?: { number: number; title: string; body: string; pull_request?: object }[];
   entorno?: Record<string, string>; excepciones?: unknown[] }
 
 /** Ejecuta la revisión con un gh de mentira y devuelve el resultado, las órdenes sobre issues y el cuerpo escrito. */
@@ -37,8 +37,13 @@ function revisar({ npm = NPM_LIMPIO, trivy = TRIVY_LIMPIO, alertas = [], abierta
     },
     gh: (argumentos) => {
       llamadas.push(argumentos);
+      // Como GitHub: la lista de issues solo filtra por la cuenta de Actions con este nombre. Con otro, sale vacía.
+      if (argumentos[0] === "api" && argumentos.at(-1)?.startsWith("repos/acme/app/issues?")) {
+        return JSON.stringify([argumentos.at(-1)?.includes("creator=github-actions%5Bbot%5D") ? abiertas : []]);
+      }
       if (argumentos[0] === "api") return JSON.stringify([alertas]);
-      if (argumentos[1] === "list") return JSON.stringify(abiertas);
+      // «gh issue list --app github-actions» no encuentra ninguna, aunque las haya (27/12/2026, diverger-nivel-0#237).
+      if (argumentos[1] === "list") return "[]";
       return argumentos[1] === "create" ? "https://github.com/acme/app/issues/42\n" : "";
     },
   });
@@ -104,7 +109,11 @@ describe("la revisión de seguridad semanal", () => {
   });
 
   it("solo mira las issues que abrió GitHub Actions, y un cuerpo cambiado a mano no la rompe", () => {
-    expect(revisar({ npm: NPM_GRAVE }).llamadas.find((l) => l[1] === "list")).toContain("github-actions");
+    const consulta = revisar({ npm: NPM_GRAVE }).llamadas.find((l) => l.at(-1)?.startsWith("repos/acme/app/issues?"));
+    expect(consulta?.at(-1)).toContain("state=open&creator=github-actions%5Bbot%5D");
+    expect(consulta).toContain("--paginate");
+    // La API también da las PR como issues: una con el mismo título no es la issue.
+    expect(revisar({ npm: NPM_GRAVE, abiertas: [{ number: 12, title: TITULO, body: "", pull_request: {} }] }).ordenes).toEqual(["create"]);
     expect(clavesDe("<!-- hallazgos: [roto] -->")).toEqual([]);
   });
 });
