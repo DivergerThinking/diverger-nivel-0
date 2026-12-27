@@ -3,11 +3,11 @@
 //   - ci-roto: el CI de una PR de Dependabot ha fallado. Abre la issue TITULO_CI o, si ya está abierta, la alimenta con
 //     un comentario, para que alguien corrija la PR o la cierre. Lee PRS (los pull_requests de la ejecución, en JSON),
 //     RAMA y EJECUCION (su enlace) del entorno.
-//   - aplazada: una persona ha cerrado sin integrar una PR de Dependabot. La actualización no desaparece: queda como
-//     una tarea, una issue «Actualización aplazada: …» con apartados fijos (qué está por debajo, por qué se aplaza, su
-//     valoración, cuándo se retoma y cómo se cierra), con los datos que se pueden sacar solos: las versiones y los
-//     avisos de npm audit del paquete. Quien cerró la PR completa el motivo y la valoración (harness#1466). Lee PR,
-//     TITULO, URL y QUIEN del entorno.
+//   - aplazadas: cada semana, las PR de Dependabot que una persona cerró sin integrar en los últimos DIAS_APLAZADAS
+//     días. La actualización no desaparece: queda como una tarea, una issue «Actualización aplazada: …» con apartados
+//     fijos (qué está por debajo, por qué se aplaza, su valoración, cuándo se retoma y cómo se cierra), con los datos que
+//     se pueden sacar solos: las versiones y los avisos de npm audit del paquete. Quien cerró la PR completa el motivo y
+//     la valoración (harness#1466 y #1487). Lee REPOSITORIO del entorno.
 //   - estado: cada semana, la issue fija TITULO_ESTADO con todo lo que está por debajo de su última versión (npm
 //     outdated) y todos los avisos de npm audit, de cualquier gravedad, cada uno con su tarea de aplazamiento si la
 //     tiene. Informa y no bloquea: la barrera de los avisos altos sigue en el CI (ADR 0072 del harness).
@@ -23,6 +23,8 @@ export const TITULO_ESTADO = "Estado de las dependencias";
 export const PREFIJO_APLAZADA = "Actualización aplazada: ";
 export const ETIQUETA = "dependencies";
 const MAX_FILAS = 200;
+// La revisión es semanal: 30 días dejan margen si alguna semana no corre, sin volver a las PR antiguas.
+const DIAS_APLAZADAS = 30;
 const GRAVEDADES = ["critical", "high", "moderate", "low", "info"];
 const PALABRAS = { critical: "crítica", high: "alta", moderate: "moderada", low: "baja", info: "informativa" };
 
@@ -96,7 +98,7 @@ export function cuerpoAplazada({ pr, titulo, url, quien, avisos }) {
     "",
     "Con la PR que hace la actualización y el CI en verde, o explicando por qué ya no hace falta.",
     "",
-    "Esta issue la abre `.github/workflows/dependencias.yml` al cerrarse sin integrar una PR de Dependabot (ADR 0100 del harness).",
+    "Esta issue la abre la revisión semanal de `.github/workflows/dependencias.yml` cuando una persona cierra sin integrar una PR de Dependabot (ADR 0100 del harness).",
   ].join("\n");
 }
 
@@ -215,6 +217,48 @@ export function reescribir({ titulo, cuerpo, gh }) {
   return { issue: Number(url.split("/").pop()) || null, nueva: true };
 }
 
+/** Quién cerró una PR, por el último evento «closed» de su historial. */
+function quienCerro(gh, repositorio, numero) {
+  const eventos = JSON.parse(gh(["api", "--paginate", "--slurp", `repos/${repositorio}/issues/${numero}/events?per_page=100`]) || "[]").flat();
+  return String(eventos.filter((e) => e?.event === "closed").at(-1)?.actor?.login ?? "");
+}
+
+/** Si la actualización ya tiene tarea: la del mismo título, una que nombra la PR o una abierta del mismo paquete. Una
+ * persona puede haberla escrito a mano con otro título. */
+function tieneTarea(tareas, { numero, titulo, paquete }) {
+  return tareas.some((t) => t.title === titulo || new RegExp(`(#|/pull/)${numero}\\b`).test(String(t.body ?? "")) ||
+    (t.state === "OPEN" && paquete && ` ${t.title} `.toLowerCase().includes(` ${paquete.toLowerCase()} `)));
+}
+
+/** Abre la tarea de cada PR de Dependabot que una persona cerró sin integrar y todavía no la tiene. Devuelve sus números. */
+function abrirAplazadas({ gh, auditar, repositorio, hoy }) {
+  const desde = new Date(Date.parse(`${hoy}T00:00:00Z`) - DIAS_APLAZADAS * 86_400_000).toISOString();
+  const prs = JSON.parse(gh(["pr", "list", "--state", "closed", "--app", "dependabot", "--json", "number,title,url,closedAt,mergedAt", "--limit", "200"]) || "[]")
+    .filter((pr) => !pr.mergedAt && pr.closedAt >= desde);
+  if (!prs.length) return [];
+  const tareas = JSON.parse(gh(["issue", "list", "--state", "all", "--search", `${PREFIJO_APLAZADA.trim()} in:title`,
+    "--json", "number,title,body,state", "--limit", "200"]) || "[]").filter((t) => String(t.title).startsWith(PREFIJO_APLAZADA));
+  let avisos = {};
+  try {
+    avisos = avisosPorPaquete(JSON.parse(auditar()));
+  } catch {
+    // Sin auditoría, la tarea se abre igual: la valoración la completa quien cerró la PR.
+  }
+  const nuevas = [];
+  for (const pr of prs) {
+    const act = actualizacionDeTitulo(pr.title);
+    const titulo = PREFIJO_APLAZADA + (act ? `${limpio(act.paquete, 100)} ${limpio(act.desde, 40)} → ${limpio(act.hasta, 40)}` : limpio(pr.title, 150));
+    if (tieneTarea(tareas, { numero: Number(pr.number), titulo, paquete: act?.paquete })) continue;
+    const quien = quienCerro(gh, repositorio, Number(pr.number));
+    if (quien === "dependabot[bot]") continue;
+    const cuerpo = cuerpoAplazada({ pr: pr.number, titulo: pr.title, url: pr.url, quien, avisos: act ? avisos[act.paquete] : [] });
+    const url = crearIssue(gh, titulo, cuerpo, ETIQUETA).trim();
+    nuevas.push(Number(url.split("/").pop()) || null);
+    tareas.push({ title: titulo, body: cuerpo, state: "OPEN" });
+  }
+  return nuevas;
+}
+
 /** La salida de `npm outdated --json`. npm termina con 1 cuando hay algo desactualizado, así que su código no se mira. */
 export function ejecutarNpmOutdated() {
   const opciones = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
@@ -231,19 +275,10 @@ function ghDelRunner(argumentos) {
 
 export function principal(modo, { entorno = process.env, gh = ghDelRunner, auditar = ejecutarNpmAudit,
   anticuadas = ejecutarNpmOutdated } = {}) {
-  if (modo === "aplazada") {
-    const titulo = String(entorno.TITULO ?? "");
-    const act = actualizacionDeTitulo(titulo);
-    let avisos;
-    try {
-      avisos = act ? (avisosPorPaquete(JSON.parse(auditar()))[act.paquete] ?? []) : [];
-    } catch {
-      // Sin auditoría, la tarea se abre igual: la valoración la completa quien cerró la PR.
-      avisos = [];
-    }
-    const nombre = act ? `${limpio(act.paquete, 100)} ${limpio(act.desde, 40)} → ${limpio(act.hasta, 40)}` : limpio(titulo, 150);
-    const cuerpo = cuerpoAplazada({ pr: entorno.PR, titulo, url: entorno.URL, quien: entorno.QUIEN, avisos });
-    return avisar({ titulo: `${PREFIJO_APLAZADA}${nombre}`, cuerpo, gh, etiqueta: ETIQUETA });
+  if (modo === "aplazadas") {
+    const hoy = entorno.AUDITORIA_HOY || new Date().toISOString().slice(0, 10);
+    const abiertas = abrirAplazadas({ gh, auditar, repositorio: entorno.REPOSITORIO ?? "", hoy });
+    return { issue: abiertas.at(-1) ?? null, nueva: abiertas.length > 0, abiertas };
   }
   if (modo === "estado") {
     const hoy = entorno.AUDITORIA_HOY || new Date().toISOString().slice(0, 10);
@@ -274,7 +309,7 @@ export function principal(modo, { entorno = process.env, gh = ghDelRunner, audit
     }
     return avisar({ titulo: TITULO_CI, cuerpo: cuerpoCiRoto({ prs, rama: entorno.RAMA, ejecucion: entorno.EJECUCION }), gh });
   }
-  throw new Error(`Modo desconocido: ${modo}. Usa ci-roto, aplazada o estado.`);
+  throw new Error(`Modo desconocido: ${modo}. Usa ci-roto, aplazadas o estado.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

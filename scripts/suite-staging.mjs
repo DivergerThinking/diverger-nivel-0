@@ -1,13 +1,16 @@
 // Pasa la suite de aceptación generada contra la aplicación desplegada en staging (harness#1098).
-// Uso: node scripts/suite-staging.mjs <fichero del resultado>, con URL, DIVERGER_ID_TOKEN_IT y DIVERGER_ID_TOKEN_EMPLEADO.
+// Uso: node scripts/suite-staging.mjs <fichero del resultado> [<carpeta de la aplicación>], con URL, DIVERGER_ID_TOKEN_IT y DIVERGER_ID_TOKEN_EMPLEADO.
 //
 // Son los mismos pasos y el mismo ejecutor que en el CI (test/reglas/pasos.ts), con peticiones de verdad: comprueba lo que
 // la aplicación en memoria no puede, como la base de datos, los permisos y la configuración del despliegue. Sin modelo.
 //
+// De la carpeta de la aplicación solo lee datos: la suite y qué historias están hechas. En el flujo es el commit que sirve
+// staging. El del propio flujo es el que arrancó el bucle, con todas las tareas pendientes.
+//
 // En staging solo hay dos cuentas. La persona con staging: true es la de IT, y otra, la del empleado, que no tiene
 // permisos. Un criterio que necesita más personas, otra fecha u otra configuración no se ejecuta aquí, y se dice.
 import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ejecutar, historiasHechas, leerSuite } from "../test/reglas/pasos.ts";
 
@@ -106,10 +109,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("::error::Faltan URL, DIVERGER_ID_TOKEN_IT, DIVERGER_ID_TOKEN_EMPLEADO o el fichero del resultado");
     process.exit(2);
   }
-  const filas = await pasarSuite(join(import.meta.dirname, ".."), url, { it, empleado });
+  const raiz = process.argv[3] ? resolve(process.argv[3]) : join(import.meta.dirname, "..");
+  const filas = await pasarSuite(raiz, url, { it, empleado });
   mkdirSync(dirname(destino), { recursive: true });
   writeFileSync(destino, `${JSON.stringify({ schemaVersion: 1, sha, criterios: filas }, null, 2)}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, resumir(filas));
   console.log(resumir(filas));
+  if (filas.length && cuantos(filas, "omitido") === filas.length) {
+    console.log("::warning::La suite de aceptación no ha ejecutado ningún criterio en staging: mira en el resumen a qué esperan");
+  }
   if (cuantos(filas, "falla")) console.log(`::warning::Fallan ${cuantos(filas, "falla")} criterios de la suite de aceptación en staging`);
 }

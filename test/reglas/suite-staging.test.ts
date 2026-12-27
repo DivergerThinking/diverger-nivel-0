@@ -1,11 +1,12 @@
 // La suite de aceptación generada, contra una aplicación por HTTP (scripts/suite-staging.mjs, harness#1098).
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { motivoDeOmitir, pasarSuite, resumir } from "../../scripts/suite-staging.mjs";
 import type { Criterio, Pasos } from "./pasos.js";
 
@@ -86,7 +87,42 @@ describe("la suite de aceptación en staging", () => {
     const r = spawnSync(process.execPath, [script, join(raiz, "suite.json")], { encoding: "utf8", env: { PATH: process.env.PATH } });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("DIVERGER_ID_TOKEN_IT");
-    const flujo = readFileSync(join(import.meta.dirname, "..", "..", ".github", "workflows", "diverger-recorrido.yml"), "utf8");
-    expect(flujo.match(/node scripts\/suite-staging\.mjs "\$TRABAJO\/resultado\/suite\.json"/g)).toHaveLength(1);
+  });
+
+  /** Lanza el script como en el flujo, con el estado de otra carpeta. */
+  const lanzar = async (carpeta: string): Promise<{ codigo: number | null; salida: string }> => {
+    const proceso = spawn(process.execPath, [join(import.meta.dirname, "..", "..", "scripts", "suite-staging.mjs"), join(raiz, "suite.json"), carpeta],
+      { env: { PATH: process.env.PATH, URL: url, DIVERGER_ID_TOKEN_IT: TOKENS.it, DIVERGER_ID_TOKEN_EMPLEADO: TOKENS.empleado } });
+    let salida = "";
+    proceso.stdout.on("data", (t: Buffer) => { salida += t.toString(); });
+    return new Promise((listo) => proceso.on("close", (codigo) => { listo({ codigo, salida }); }));
+  };
+  const resultado = () => (JSON.parse(readFileSync(join(raiz, "suite.json"), "utf8")) as { criterios: { resultado: string }[] }).criterios;
+
+  it("como orden, lee la suite y las historias hechas de la carpeta que se le da", async () => {
+    const { codigo, salida } = await lanzar(raiz);
+    expect(codigo).toBe(0);
+    expect(resultado().map((c) => c.resultado)).toEqual(["pasa", "pasa", "falla", "omitido"]);
+    expect(salida).not.toContain("no ha ejecutado ningún criterio");
+  });
+
+  it("si no ejecuta ningún criterio, avisa: no es un resultado", async () => {
+    writeFileSync(join(raiz, ".diverger/app/tasks/HU-APP-01-app.json"), JSON.stringify({ id: "HU-APP-01-app", story: "HU-APP-01", status: "pending" }));
+    const { codigo, salida } = await lanzar(raiz);
+    expect(codigo).toBe(0);
+    expect(resultado().every((c) => c.resultado === "omitido")).toBe(true);
+    expect(salida).toContain("::warning::La suite de aceptación no ha ejecutado ningún criterio en staging");
+  });
+
+  it("el flujo la lanza una vez, con el commit que sirve staging y no con el que arrancó el bucle", () => {
+    const flujo = parse(readFileSync(join(import.meta.dirname, "..", "..", ".github", "workflows", "diverger-recorrido.yml"), "utf8")) as {
+      jobs: Record<string, { steps: { name?: string; run?: string; uses?: string; with?: Record<string, string> }[] }> };
+    const orden = 'node scripts/suite-staging.mjs "$TRABAJO/resultado/suite.json" aplicacion';
+    const con = Object.values(flujo.jobs).filter((j) => j.steps.some((s) => s.run === orden));
+    expect(con).toHaveLength(1);
+    const pasos = con[0]?.steps ?? [];
+    const descarga = pasos.findIndex((s) => s.with?.path === "aplicacion");
+    expect(pasos[descarga]?.with?.ref).toBe("${{ inputs.sha }}");
+    expect(descarga).toBeLessThan(pasos.findIndex((s) => s.run === orden));
   });
 });

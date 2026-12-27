@@ -1,6 +1,6 @@
 // Las dependencias de una aplicación en mantenimiento (harness#1100, ADR 0100 del harness): Dependabot propone las
 // actualizaciones, dependencias.yml avisa en una issue cuando el CI de una de sus PR falla, y la auditoría avisa de una excepción que caduca pronto.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -50,8 +50,8 @@ describe("dependencias.yml", () => {
     expect(workflow.on.workflow_run).toEqual({ workflows: ["ci"], types: ["completed"] });
     expect(workflow.on.schedule).toBeDefined();
     expect(workflow.permissions).toEqual({ contents: "read" });
-    for (const job of Object.values(workflow.jobs)) {
-      expect(job.permissions).toEqual({ contents: "read", issues: "write" });
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      expect(job.permissions).toEqual({ contents: "read", issues: "write", ...(id === "estado" ? { "pull-requests": "read" } : {}) });
     }
   });
 
@@ -128,17 +128,21 @@ describe("las actualizaciones aplazadas", () => {
     updates: { "package-ecosystem": string; ignore?: { "dependency-name": string; "update-types": string[] }[] }[];
   };
 
-  it("solo cuando una persona cierra sin integrar una PR de Dependabot, con el código de la rama por defecto", () => {
-    expect(workflow.on.pull_request_target).toEqual({ types: ["closed"] });
-    const job = workflow.jobs["aplazada"];
-    expect(job?.if).toContain("github.event.pull_request.merged == false");
-    expect(job?.if).toContain("github.event.pull_request.user.login == 'dependabot[bot]'");
-    // Dependabot cierra las suyas cuando otra las sustituye: eso no es un aplazamiento.
-    expect(job?.if).toContain("github.event.sender.login != 'dependabot[bot]'");
-    for (const paso of job?.steps ?? []) {
-      expect(paso.with?.ref).toBeUndefined();
-      expect(paso.run ?? "").not.toContain("${{");
+  // harness#1487: GitHub no permite pull_request_target por defecto en los repositorios públicos, y el run ni arranca.
+  it("ningún workflow usa pull_request_target", () => {
+    const carpeta = join(RAIZ, ".github", "workflows");
+    for (const fichero of readdirSync(carpeta)) {
+      const { on } = parse(readFileSync(join(carpeta, fichero), "utf8")) as { on: unknown };
+      expect(JSON.stringify(on), fichero).not.toContain("pull_request_target");
     }
+  });
+
+  it("las busca la revisión de cada lunes, antes de escribir el estado, que las enlaza", () => {
+    const job = workflow.jobs["estado"] as unknown as { permissions: Record<string, string>; steps: { run?: string }[] };
+    const ordenes = job.steps.map((s) => s.run ?? "");
+    expect(ordenes.indexOf("node scripts/dependencias.mjs aplazadas")).toBeGreaterThan(-1);
+    expect(ordenes.indexOf("node scripts/dependencias.mjs aplazadas")).toBeLessThan(ordenes.indexOf("node scripts/dependencias.mjs estado"));
+    expect(job.permissions["pull-requests"]).toBe("read");
   });
 
   it("Dependabot no propone versiones mayores de @types/node, que siguen a la de Node", () => {
@@ -155,13 +159,30 @@ describe("las actualizaciones aplazadas", () => {
     expect(salto("5.9.3", "5.9.4")).toBe("parche");
   });
 
+  interface Pr { number: number; title: string; url: string; closedAt: string; mergedAt: string | null }
+  const pr = (cambios: Partial<Pr> = {}): Pr => ({ number: 135, title: "chore(deps): bump parse5 from 8.0.1 to 9.0.0",
+    url: "https://github.com/acme/app/pull/135", closedAt: "2026-12-21T22:39:19Z", mergedAt: null, ...cambios });
+
+  /** Pasa la búsqueda con un gh de mentira y devuelve las órdenes de crear una issue. */
+  function buscar({ prs = [pr()], tareas = [], cierra = "ana", sinEtiqueta = false }: { prs?: Pr[];
+    tareas?: { number: number; title: string; body: string; state: string }[]; cierra?: string; sinEtiqueta?: boolean } = {}) {
+    const creadas: string[][] = [];
+    const resultado = principal("aplazadas", { entorno: { AUDITORIA_HOY: "2026-12-28", REPOSITORIO: "acme/app" }, auditar: () => AUDITORIA,
+      gh: (a) => {
+        if (a[0] === "pr") return JSON.stringify(prs);
+        if (a[0] === "api") return JSON.stringify([[{ event: "labeled", actor: { login: "dependabot[bot]" } }, { event: "closed", actor: { login: cierra } }]]);
+        if (a[1] === "list") return JSON.stringify(tareas);
+        if (sinEtiqueta && a.includes("--label")) throw new Error("could not add label: 'dependencies' not found");
+        creadas.push(a);
+        return "https://github.com/acme/app/issues/7\n";
+      } });
+    return { resultado, creadas };
+  }
+
   it("abre la tarea con sus apartados fijos y los avisos de la versión actual", () => {
-    const { gh, llamadas } = ghFalso();
-    principal("aplazada", {
-      entorno: { PR: "135", TITULO: "chore(deps): bump parse5 from 8.0.1 to 9.0.0", URL: "https://github.com/acme/app/pull/135", QUIEN: "ana" },
-      gh, auditar: () => AUDITORIA,
-    });
-    const crear = llamadas.find((l) => l.argumentos[1] === "create")?.argumentos ?? [];
+    const { resultado, creadas } = buscar();
+    expect(resultado.abiertas).toEqual([7]);
+    const crear = creadas[0] ?? [];
     expect(crear[crear.indexOf("--title") + 1]).toBe("Actualización aplazada: parse5 8.0.1 → 9.0.0");
     expect(crear[crear.indexOf("--label") + 1]).toBe("dependencies");
     const cuerpo = crear[crear.indexOf("--body") + 1] ?? "";
@@ -173,24 +194,32 @@ describe("las actualizaciones aplazadas", () => {
     expect(cuerpo).toContain("@ana");
   });
 
+  it("no la abre si se integró, si la cerró Dependabot o si se cerró hace más de 30 días", () => {
+    expect(buscar({ prs: [pr({ mergedAt: "2026-12-21T22:39:19Z" })] }).creadas).toEqual([]);
+    expect(buscar({ cierra: "dependabot[bot]" }).creadas).toEqual([]);
+    expect(buscar({ prs: [pr({ closedAt: "2026-11-20T10:00:00Z" })] }).creadas).toEqual([]);
+  });
+
+  it("no la repite cada semana, tampoco si la tarea la escribió una persona o ya se cerró", () => {
+    const tarea = (title: string, body: string, state: string) => ({ tareas: [{ number: 3, title, body, state }] });
+    expect(buscar(tarea("Actualización aplazada: parse5 8.0.1 → 9.0.0", "", "CLOSED")).creadas).toEqual([]);
+    expect(buscar(tarea("Actualización aplazada: Parse5 8 → 9", "", "OPEN")).creadas).toEqual([]);
+    expect(buscar(tarea("Actualización aplazada: el analizador de HTML", `Viene de la PR #${pr().number}.`, "CLOSED")).creadas).toEqual([]);
+    // Otra versión del mismo paquete, con la tarea anterior ya cerrada, sí es una tarea nueva.
+    expect(buscar(tarea("Actualización aplazada: parse5 7.0.0 → 8.0.0", `PR #${pr().number}0`, "CLOSED")).creadas).toHaveLength(1);
+  });
+
+  it("dos PR del mismo paquete cerradas en la misma semana dejan una sola tarea", () => {
+    expect(buscar({ prs: [pr(), pr({ number: 140, title: "chore(deps): bump parse5 from 8.0.1 to 9.1.0" })] }).creadas).toHaveLength(1);
+  });
+
   it("sin la etiqueta en el repositorio, abre la tarea igual", () => {
-    const llamadas: string[][] = [];
-    const gh = (a: string[]): string => {
-      llamadas.push(a);
-      if (a[1] === "list") return "[]";
-      if (a.includes("--label")) throw new Error("could not add label: 'dependencies' not found");
-      return "https://github.com/acme/app/issues/7\n";
-    };
-    const r = principal("aplazada", { entorno: { PR: "9", TITULO: "chore(deps): bump x from 1.0.0 to 2.0.0" }, gh, auditar: () => "{}" });
-    expect(r).toEqual({ issue: 7, nueva: true });
-    expect(llamadas.filter((a) => a[1] === "create")).toHaveLength(2);
+    expect(buscar({ sinEtiqueta: true }).resultado.abiertas).toEqual([7]);
   });
 
   it("el título de la PR no rompe el texto ni llega a la orden fuera de su argumento", () => {
-    const cuerpo = principal("aplazada", {
-      entorno: { PR: "1", TITULO: "bump `x` from 1|2\n## Inyección to 3" }, gh: ghFalso().gh, auditar: () => "{}",
-    });
-    expect(cuerpo.nueva).toBe(true);
+    const { creadas } = buscar({ prs: [pr({ title: "bump `x` from 1|2\n## Inyección to 3" })] });
+    expect(creadas[0]?.join(" ")).not.toContain("\n## Inyección");
   });
 });
 
