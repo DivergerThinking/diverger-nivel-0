@@ -16,7 +16,8 @@ const WF = parse(readFileSync(join(RAIZ, ".github", "workflows", "diverger-bucle
 };
 const PASOS = WF.jobs.bucle.steps;
 const indice = (nombre: string) => PASOS.findIndex((p) => p.name === nombre || p.id === nombre);
-const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_BASH = process.platform !== "win32" && spawnSync("bash", ["-c", "true"]).status === 0;
 const REPO = "DivergerThinking/diverger-nivel-0";
 const SECRETO = "sk-ant-valor-que-no-se-imprime";
 const VARIABLES = {

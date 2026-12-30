@@ -98,7 +98,8 @@ describe("forma de diverger-tarjeta.yml", () => {
   });
 });
 
-const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_BASH = process.platform !== "win32" && spawnSync("bash", ["-c", "true"]).status === 0;
 const HAY_PYTHON = HAY_BASH && spawnSync("bash", ["-c", "python3 -c 'print(1)'"]).status === 0;
 
 function rama(texto: string): { iniciativa?: string; tarea?: string; salida: string } {

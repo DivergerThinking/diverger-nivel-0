@@ -3,7 +3,8 @@
     "diverger": {
       "source": {
         "source": "github",
-        "repo": "DivergerThinking/Diverger-ExP-Harness"
+        "repo": "DivergerThinking/Diverger-ExP-Harness",
+        "ref": "diverger--v0.98.0"
       }
     }
   },
@@ -26,8 +27,30 @@
       "Skill(diverger-product:export)",
       "Skill(diverger-architect:design)",
       "Skill(diverger-architect:check)",
-      "Skill(diverger-project:plan)"
+      "Skill(diverger-project:plan)",
+      "Bash(git status)",
+      "Bash(git diff:*)",
+      "PowerShell(git status)",
+      "PowerShell(git diff:*)",
+      "Bash(npm ci)",
+      "Bash(npm run check)",
+      "Bash(npm test)",
+      "PowerShell(npm ci)",
+      "PowerShell(npm run check)",
+      "PowerShell(npm test)"
     ],
-    "blockWritesOutsideWorkingDirectories": true
+    "blockWritesOutsideWorkingDirectories": true,
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git commit --amend:*)",
+      "PowerShell(git push --force:*)",
+      "PowerShell(git push -f:*)",
+      "PowerShell(git commit --amend:*)",
+      "Edit(tests/aceptacion/**)",
+      "Write(tests/aceptacion/**)"
+    ]
   }
 }

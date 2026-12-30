@@ -174,7 +174,8 @@ describe("diverger-recorrido.yml", () => {
   });
 });
 
-const HAY_JQ = spawnSync("bash", ["-c", "command -v jq"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_JQ = process.platform !== "win32" && spawnSync("bash", ["-c", "command -v jq"]).status === 0;
 
 describe.skipIf(!HAY_JQ)("recorrido.sh", () => {
   let dir = "";

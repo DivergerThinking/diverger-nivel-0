@@ -6,7 +6,7 @@
 // .diverger/<iniciativa>/tasks/ de la rama base. El trailer Diverger-Tarea no basta: también lo llevan commits de
 // personas con ids de tareas del harness, y su PR esperaría para siempre un revisor que solo lanza el worker
 // (golden-path#70). No es de una tarea la del plan, la de la aplicación de un cambio ni las de mantenimiento del kit
-// de evaluación: pasan sin revisión. Un commit nuevo en la rama no tiene el estado, así que la PR vuelve a fallar
+// de evaluación: pasan sin revisión, con un aviso que lo dice (harness#1490). Un commit nuevo en la rama no tiene el estado, así que la PR vuelve a fallar
 // hasta que un worker lo revise: la salida es cerrar la PR y relanzar la tarea. Con la política automática, el ruleset exige este job.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
@@ -42,14 +42,15 @@ export function tareaDeLaPR(rama = "", base = process.cwd()) {
  */
 export function veredicto(tareasPR, estados, motivo = "") {
   if (tareasPR.length === 0) {
-    return { falla: false, mensaje: `No es la PR de una tarea: no necesita la revisión del revisor de código.${motivo}` };
+    return { falla: false, sinRevision: true, mensaje: "El revisor de código no ha revisado esta PR: este job solo exige su aprobación en la PR de una "
+      + `tarea del plan. No es la PR de una tarea, así que pasa sin comprobar si alguien la ha revisado.${motivo}` };
   }
   const nombre = tareasPR.join(", ");
   const estado = (Array.isArray(estados) ? estados : []).find((e) => e?.context === CONTEXTO);
   if (!estado) {
     return { falla: true, mensaje: `La PR de la tarea ${nombre} no tiene la aprobación del revisor de código en su último `
-      + "commit. La publica el worker del modo desatendido cuando el revisor aprueba su cambio; un commit que no viene de "
-      + "un worker no la tiene. Con la política automática nadie aprueba las PR, así que la de una tarea solo se integra "
+      + "commit. La publica el worker del modo desatendido cuando el revisor aprueba su cambio o, si la tarea se construyó en "
+      + "una sesión, el workflow diverger-revision, que después repite este job; otro commit no la tiene. Con la política automática nadie aprueba las PR, así que la de una tarea solo se integra "
       + "con esa revisión. Si un commit posterior, como «Update branch» o la resolución de un conflicto, se la ha quitado, "
       + "cierra la PR y relanza la tarea, para que un worker la vuelva a construir y revisar: con la PR abierta, el worker "
       + "trabaja y acaba fallando al abrir la suya." };
@@ -94,5 +95,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error(`::error::${resultado.mensaje}`);
     process.exit(1);
   }
-  console.log(resultado.mensaje);
+  // Un aviso, y no solo el log: en verde sin más, parecía que alguien había revisado el cambio (harness#1490).
+  console.log(resultado.sinRevision ? `::warning title=Sin revisión de código::${resultado.mensaje}` : resultado.mensaje);
 }

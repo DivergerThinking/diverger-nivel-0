@@ -127,7 +127,8 @@ describe("despliegue en staging", () => {
 // #76: desde el 12/11/2026, Docker apunta a la imagen cargada con «docker load» también el digest
 // «aplicacion@sha256:…», y va el primero en RepoDigests. Se desplegaba ese nombre sin registro, y Cloud Run
 // lo buscaba en Docker Hub. El paso se ejecuta aquí de verdad, con un docker falso que se porta así.
-const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_BASH = process.platform !== "win32" && spawnSync("bash", ["-c", "true"]).status === 0;
 const PASOS = (parse(ci) as { jobs: { despliegue: { steps: { name?: string; run?: string }[] } } }).jobs.despliegue.steps;
 const SUBIR = PASOS.find((p) => p.name === "Subir la imagen a Artifact Registry")?.run ?? "";
 const REPOSITORIO = "europe-west1-docker.pkg.dev/proyecto/app/app";
@@ -251,12 +252,12 @@ describe("la clave de la App solo en el environment diverger-app", () => {
     expect(texto).toMatch(/^ {2}workflow_dispatch:/m);
   });
 
-  it("los jobs que piden el token de la App son los del bucle y su análisis, la validación de las pantallas, el worker, la tarjeta y el plan", () => {
+  it("los jobs que piden el token de la App son los del bucle y su análisis, la validación de las pantallas, el worker, la tarjeta, el plan y la revisión de una sesión", () => {
     const conClave = todos.filter(({ cuerpo }) => cuerpo.includes("secrets.DIVERGER_HARNESS_APP_KEY"));
     expect(conClave.map(({ nombre, job }) => `${nombre}/${job}`).sort()).toEqual([
       "diverger-bucle.yml/analisis", "diverger-bucle.yml/bucle", "diverger-plan.yml/abrir", "diverger-recorrido.yml/decidir",
       "diverger-recorrido.yml/diagnosticar", "diverger-recorrido.yml/escribir", "diverger-recorrido.yml/recorrer",
-      "diverger-tarjeta.yml/hecho", "diverger-worker.yml/worker"]);
+      "diverger-revision.yml/revisar", "diverger-tarjeta.yml/hecho", "diverger-worker.yml/worker"]);
   });
 
   it("cada token de la App se pide con client-id, no con app-id, que está obsoleta (harness#1142)", () => {
