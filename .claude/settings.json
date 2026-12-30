@@ -3,8 +3,7 @@
     "diverger": {
       "source": {
         "source": "github",
-        "repo": "DivergerThinking/Diverger-ExP-Harness",
-        "ref": "diverger--v0.98.0"
+        "repo": "DivergerThinking/Diverger-ExP-Harness"
       }
     }
   },
