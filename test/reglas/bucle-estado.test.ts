@@ -27,7 +27,8 @@ describe("forma del paso que recupera el estado", () => {
   });
 });
 
-const HAY_JQ = spawnSync("bash", ["-c", "command -v jq"]).status === 0;
+// En Windows, jq acaba cada línea con \r\n y el script, que corre en Linux, no lo espera: ahí se salta (harness#1501).
+const HAY_JQ = process.platform !== "win32" && spawnSync("bash", ["-c", "command -v jq"]).status === 0;
 
 // gh de mentira: «api» responde con el fichero de cada URL, pasado por el filtro --jq, y «run download» copia el
 // run.json de la ejecución. FALLA=<ejecuciones|artefactos|descarga> hace fallar esa llamada, como un 5xx.

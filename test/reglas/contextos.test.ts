@@ -21,7 +21,8 @@ describe("registro de los contextos", () => {
   function generar() {
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: raiz, encoding: "utf8" });
     const destino = join(raiz, "app", "contextos.gen.ts");
-    return { codigo: r.status, salida: r.stdout, errores: r.stderr,
+    // En Windows, el script escribe la ruta con «\» (harness#1501).
+    return { codigo: r.status, salida: r.stdout.replaceAll("\\", "/"), errores: r.stderr,
       registro: existsSync(destino) ? readFileSync(destino, "utf8") : undefined };
   }
 

@@ -122,6 +122,7 @@ describe.skipIf(!CON_SCRIPT)("el script del job «revisor»", () => {
     const r = comprobar(RAMA, [{ context: "otro", state: "failure" }, aprobado()]);
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("El revisor de código aprobó el último commit de la PR de la tarea TA-004");
+    expect(r.salida).not.toContain("::warning");
     expect(r.llamada).toContain(`repos/org/app/commits/${r.cabeza}/statuses`);
   });
 
@@ -211,6 +212,7 @@ describe.skipIf(!CON_SCRIPT)("el script del job «revisor»", () => {
     const r = comprobar(rama, []);
     expect(r.codigo).toBe(0);
     expect(r.salida).toContain("No es la PR de una tarea");
+    expect(r.salida).toContain("::warning title=Sin revisión de código::El revisor de código no ha revisado esta PR");
     expect(r.llamada).toBe("");
   });
 });

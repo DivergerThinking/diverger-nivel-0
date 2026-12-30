@@ -13,7 +13,8 @@ const WF = parse(readFileSync(join(RAIZ, ".github", "workflows", "diverger-worke
   jobs: { worker: { steps: { name?: string; run?: string }[] } };
 };
 const PASO = WF.jobs.worker.steps.find((p) => p.name === "Rama y PR")?.run ?? "";
-const HAY_JQ = spawnSync("bash", ["-c", "command -v jq"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_JQ = process.platform !== "win32" && spawnSync("bash", ["-c", "command -v jq"]).status === 0;
 
 // Las líneas del paso que calculan la subissue y las que la escriben en la PR.
 const lineas = PASO.split("\n");

@@ -573,7 +573,9 @@ describe("forma del workflow del worker", () => {
 });
 
 // Pasos ejecutados de verdad, como los ejecuta GitHub: bash -eo pipefail.
-const HAY_BASH = spawnSync("bash", ["-c", "true"]).status === 0;
+// El job corre en Linux. En Windows se saltan (en el CI corren todas): el bash del PATH puede ser el de WSL, jq acaba cada
+// línea con \r\n y git cambia los fines de línea (harness#1501).
+const HAY_BASH = process.platform !== "win32" && spawnSync("bash", ["-c", "true"]).status === 0;
 const HAY_JQ = HAY_BASH && spawnSync("bash", ["-c", "command -v jq"]).status === 0;
 const HAY_PYTHON = HAY_BASH && spawnSync("bash", ["-c", "command -v python3"]).status === 0;
 // Las comprobaciones del worker corren en un contenedor sin git (harness#533): ahí estas pruebas se saltan.

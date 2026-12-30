@@ -1,0 +1,190 @@
+name: diverger-revision
+run-name: diverger-revision ${{ inputs.pr }}
+
+# La revisión de la PR de una tarea construida en la sesión de una persona (harness#1503, ADR 0008 del harness). Con la
+# política de aprobación automática, el job «revisor» del CI exige la aprobación del revisor de código, que publica el
+# worker del modo desatendido. Una tarea construida con /diverger:run en la sesión no pasa por ese worker: finish_worker
+# lanza este workflow al abrir la PR, y next_step lo repite si no dio veredicto.
+#
+# Se lanza en la rama base y no con la PR: así corre siempre el workflow de la rama base, el environment diverger-app
+# solo admite main, y una PR no puede cambiar quién la juzga ni llegar a las claves. De la PR solo se leen ficheros: no
+# se instala ni se ejecuta nada suyo. El job que lanza el modelo solo puede leer; el que publica no tiene sus claves.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Número de la PR de la tarea
+        required: true
+        type: string
+
+permissions: {}
+
+# Una revisión a la vez por PR.
+concurrency:
+  group: diverger-revision-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: diverger-app
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read # Para leer la PR.
+    outputs:
+      sha: ${{ steps.preparar.outputs.sha }}
+      tarea: ${{ steps.preparar.outputs.tarea }}
+      auditor: ${{ steps.auditor.outputs.veredicto }}
+      revisor: ${{ steps.revisor.outputs.veredicto }}
+      informe: ${{ steps.informe.outputs.informe }}
+      coste: ${{ steps.informe.outputs.coste }}
+    env:
+      PR_NUMERO: ${{ inputs.pr }}
+      HARNESS_REF: ${{ vars.DIVERGER_HARNESS_REF || 'main' }}
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.fsmonitor
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: core.hooksPath
+      GIT_CONFIG_VALUE_1: /dev/null
+    steps:
+      - name: Comprobar las entradas
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          fallar() { echo "::error::$1"; exit 1; }
+          [[ "$PR_NUMERO" =~ ^[1-9][0-9]{0,9}$ ]] || fallar "«$PR_NUMERO» no es el número de una PR"
+          [ "$GITHUB_REF" = "refs/heads/$BASE" ] || fallar "Se lanza en la rama base ($BASE), no en $GITHUB_REF_NAME"
+          [[ "$HARNESS_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "DIVERGER_HARNESS_REF no es válida"
+          echo "WORKTREE=$RUNNER_TEMP/worktree" >> "$GITHUB_ENV"
+          echo "PLUGIN_QUALITY=$GITHUB_WORKSPACE/.diverger-dev/plugins/diverger-quality" >> "$GITHUB_ENV"
+          echo "PLUGIN_NUCLEO=$RUNNER_TEMP/plugin-revisor" >> "$GITHUB_ENV"
+      # Sin credenciales guardadas en .git, porque después corre un modelo.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Preparar el cambio de la PR
+        id: preparar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RAMA_BASE: ${{ github.event.repository.default_branch }}
+        run: node scripts/revision.mjs preparar "$WORKTREE"
+      - name: Instalar Claude Code
+        id: claude
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.296
+          echo "bin=$(npm prefix -g)/bin" >> "$GITHUB_OUTPUT"
+
+      # Los agentes que juzgan se descargan del harness con un token que solo lee, y se revoca antes del modelo, como en
+      # diverger-worker.yml (harness#1245).
+      - name: Token de lectura del harness
+        id: token-dev
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DIVERGER_HARNESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIVERGER_HARNESS_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Diverger-ExP-Harness
+          permission-contents: read
+          skip-token-revoke: true # Lo revoca «Revocar el token de lectura», antes del modelo.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Diverger-ExP-Harness
+          ref: ${{ env.HARNESS_REF }}
+          token: ${{ steps.token-dev.outputs.token }}
+          path: .diverger-dev
+          persist-credentials: false
+          sparse-checkout: |
+            plugins/diverger-quality
+            plugins/diverger/agents
+      - name: Revocar el token de lectura
+        if: always() && steps.token-dev.outputs.token != ''
+        env:
+          TOKEN: ${{ steps.token-dev.outputs.token }}
+        run: bash .github/diverger/revocar-token.sh
+      - name: Plugin del revisor de código
+        run: |
+          mkdir -p "$PLUGIN_NUCLEO/.claude-plugin" "$PLUGIN_NUCLEO/agents"
+          echo '{"name": "diverger"}' > "$PLUGIN_NUCLEO/.claude-plugin/plugin.json"
+          cp .diverger-dev/plugins/diverger/agents/revisor-codigo.md "$PLUGIN_NUCLEO/agents/"
+          bash .github/diverger/modelo-agente.sh "$PLUGIN_NUCLEO/agents/revisor-codigo.md" codeReviewer
+          bash .github/diverger/modelo-agente.sh "$PLUGIN_QUALITY/agents/auditor-seguridad.md" securityAuditor
+
+      # Los mismos scripts que el worker, con su mismo orden: el revisor solo corre si el Auditor no bloquea. Cada uno
+      # gasta 2 USD como mucho.
+      - name: Auditor de seguridad
+        id: auditor
+        continue-on-error: true
+        timeout-minutes: 10
+        env: &revision
+          INICIATIVA: ${{ steps.preparar.outputs.iniciativa }}
+          TAREA: ${{ steps.preparar.outputs.tarea }}
+          FICHERO_TAREA: ${{ steps.preparar.outputs.fichero }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          TOPE_JOB: "4.00"
+          CLAUDE_BIN: ${{ steps.claude.outputs.bin }}
+          BASH_ENV: ""
+          ENV: ""
+        working-directory: ${{ env.WORKTREE }}
+        run: bash "$GITHUB_WORKSPACE/.github/diverger/worker-auditor.sh" 1
+      - name: Revisor de código
+        id: revisor
+        if: steps.auditor.outputs.veredicto == 'comentar'
+        continue-on-error: true
+        timeout-minutes: 10
+        env: *revision
+        working-directory: ${{ env.WORKTREE }}
+        run: bash "$GITHUB_WORKSPACE/.github/diverger/worker-revisor.sh" 1
+      - name: Informe
+        id: informe
+        if: always() && steps.preparar.outcome == 'success'
+        env:
+          COSTE_AUDITOR: ${{ steps.auditor.outputs.coste || '0' }}
+          COSTE_REVISOR: ${{ steps.revisor.outputs.coste || '0' }}
+        run: |
+          fin="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            awk -v a="$COSTE_AUDITOR" -v b="$COSTE_REVISOR" 'BEGIN { printf "coste=%.4f\n", a + b }'
+            echo "informe<<$fin"
+            for f in auditor-1.md revisor-1.md motivo-auditor motivo-revisor; do
+              [ ! -s "$RUNNER_TEMP/$f" ] || { head -c 8000 "$RUNNER_TEMP/$f"; echo; }
+            done
+            echo "$fin"
+          } >> "$GITHUB_OUTPUT"
+
+  publicar:
+    needs: revisar
+    if: always() && needs.revisar.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      statuses: write # El estado revisor-codigo del commit revisado (EN-OPS-08).
+      pull-requests: write # El comentario con el veredicto y cerrar la PR bloqueada.
+      actions: write # Repetir el job «revisor» del CI, que falló antes de la aprobación.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publicar el veredicto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMERO: ${{ inputs.pr }}
+          SHA: ${{ needs.revisar.outputs.sha }}
+          TAREA: ${{ needs.revisar.outputs.tarea }}
+          AUDITOR: ${{ needs.revisar.outputs.auditor }}
+          REVISOR: ${{ needs.revisar.outputs.revisor }}
+          INFORME: ${{ needs.revisar.outputs.informe }}
+          COSTE: ${{ needs.revisar.outputs.coste }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/revision.mjs publicar

@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const RAIZ = join(import.meta.dirname, "..", "..");
 const SCRIPT = join(RAIZ, ".github", "diverger", "modelo-agente.sh");
-const HAY_BASH = spawnSync("bash", ["-c", "command -v jq && command -v sed"]).status === 0;
+// Solo en Linux, donde corre el script: en Windows, el bash del PATH puede ser el de WSL (harness#1501).
+const HAY_BASH = process.platform !== "win32" && spawnSync("bash", ["-c", "command -v jq && command -v sed"]).status === 0;
 const AGENTE = "---\nname: auditor-seguridad\ntools: Read, Grep, Glob\nmodel: opus\n---\n\n# Auditor\n\nmodel: no es la cabecera\n";
 
 let carpeta = "";
