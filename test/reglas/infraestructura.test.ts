@@ -2,6 +2,7 @@
 // ni GCP. El plan con el proveedor simulado lo prueban tofu test y terraform test en el job
 // infraestructura del CI.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -27,6 +28,32 @@ const tf = ficheros(INFRA)
   .map((ruta) => readFileSync(ruta, "utf8"))
   .join("\n");
 
+/**
+ * Qué falla en la cuenta de ejecución de un staging.tfvars, o null. La plantilla y los niveles comparten diverger-run;
+ * cualquier otra aplicación tiene la suya, para que no pueda leer la base de otra (ADR 0106 del harness).
+ */
+function problemaDeLaCuenta(staging: string): string | null {
+  const valor = (clave: string) => new RegExp(`^${clave}\\s*=\\s*"([^"]*)"`, "m").exec(staging)?.[1] ?? "";
+  const aplicacion = valor("aplicacion");
+  const cuenta = valor("cuenta_ejecucion");
+  let id = "diverger-run";
+  if (!/^(golden-path|nivel-\d+)$/.test(aplicacion)) {
+    // El mismo nombre que new_app.run_account del harness: 30 caracteres como mucho, recortado y con un hash.
+    const hash = createHash("sha256").update(aplicacion).digest("hex").slice(0, 5);
+    id = `run-${aplicacion}`.length <= 30 ? `run-${aplicacion}` : `run-${aplicacion.slice(0, 20).replace(/-+$/, "")}-${hash}`;
+  }
+  const esperada = `${id}@${valor("proyecto")}.iam.gserviceaccount.com`;
+  return cuenta === esperada ? null : `cuenta_ejecucion es «${cuenta}» y la de ${aplicacion} es «${esperada}»`;
+}
+
+function tfvars(aplicacion: string, cuenta: string): string {
+  return [
+    'proyecto = "diverger-exp-harness"',
+    `aplicacion = "${aplicacion}"`,
+    `cuenta_ejecucion = "${cuenta}.iam.gserviceaccount.com"`,
+  ].join("\n");
+}
+
 describe("infraestructura como código", () => {
   it("describe el servicio de Cloud Run, la base de Firestore y el repositorio de Artifact Registry", () => {
     expect(tf).toMatch(/resource "google_cloud_run_v2_service" "aplicacion"/);
@@ -39,7 +66,27 @@ describe("infraestructura como código", () => {
     const staging = leer("infra/staging.tfvars");
     expect(staging).toMatch(/^proyecto\s*=\s*"diverger-exp-harness"$/m);
     expect(staging).toMatch(/^region\s*=\s*"europe-west1"$/m);
-    expect(staging).toMatch(/^cuenta_ejecucion\s*=\s*"diverger-run@diverger-exp-harness\.iam\.gserviceaccount\.com"$/m);
+    expect(problemaDeLaCuenta(staging)).toBeNull();
+  });
+
+  // /diverger:nueva pone en cada aplicación su propia cuenta (harness#1518, ADR 0106 del harness).
+  it.each([
+    ["la plantilla", "golden-path", "diverger-run@diverger-exp-harness"],
+    ["un nivel", "nivel-1", "diverger-run@diverger-exp-harness"],
+    ["una aplicación", "prueba-alta", "run-prueba-alta@diverger-exp-harness"],
+    // La cuenta que da new_app.run_account del harness cuando el nombre no cabe en 30 caracteres.
+    ["una aplicación de nombre largo", "gestion-de-reservas-de-pistas-a", "run-gestion-de-reservas-c7ff0@diverger-exp-harness"],
+  ])("acepta la cuenta de ejecución de %s", (_, aplicacion, cuenta) => {
+    expect(problemaDeLaCuenta(tfvars(aplicacion, cuenta))).toBeNull();
+  });
+
+  it.each([
+    ["la compartida en una aplicación", "prueba-alta", "diverger-run@diverger-exp-harness"],
+    ["la de otra aplicación", "prueba-alta", "run-reservas@diverger-exp-harness"],
+    ["la de otro proyecto", "prueba-alta", "run-prueba-alta@otro-proyecto"],
+    ["un nombre no válido", "prueba-alta", "Run_Prueba@diverger-exp-harness"],
+  ])("no acepta %s", (_, aplicacion, cuenta) => {
+    expect(problemaDeLaCuenta(tfvars(aplicacion, cuenta))).toContain("cuenta_ejecucion");
   });
 
   it("guarda el estado en un bucket y no en el repositorio", () => {
