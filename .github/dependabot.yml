@@ -23,6 +23,10 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript, tampoco: una versión mayor no se instala hasta que openapi-typescript y typescript-eslint la admiten,
+      # y toda aplicación nueva empezaba con una PR en rojo (harness#1523). Se sube a mano en la plantilla.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
