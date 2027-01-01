@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 async function comprobar(reglas: unknown[], revisiones: Revision[], commits: Commit[] = [commitDelHarness("ana-lopez")],
-  extra: { commits?: number; user?: Usuario } = {}): Promise<{ codigo: number; salida: string }> {
+  extra: { commits?: number; user?: Usuario; head?: { sha: string; ref: string }; body?: string } = {}): Promise<{ codigo: number; salida: string }> {
   const datos: Datos = {
     ejecuciones: [], usuarios: {}, reglas,
     permisos: { "luis-gil": "write", "marta-ruiz": "admin", "ana-lopez": "write", "pepe-lector": "read" },
@@ -61,7 +61,7 @@ async function comprobar(reglas: unknown[], revisiones: Revision[], commits: Com
 
 const aprueba = (login: string, state = "APPROVED", otros: Partial<Revision> = {}): Revision =>
   ({ user: { login }, state, commit_id: CABEZA, author_association: "COLLABORATOR", ...otros });
-const otraPersona = (revisiones: Revision[], commits?: Commit[], extra?: { commits?: number; user?: Usuario }) =>
+const otraPersona = (revisiones: Revision[], commits?: Commit[], extra?: { commits?: number; user?: Usuario; head?: { sha: string; ref: string }; body?: string }) =>
   comprobar(REGLAS_OTRA_PERSONA, revisiones, commits, extra);
 
 describe("política «otra persona» (EN-OPS-10 del harness)", () => {
@@ -174,6 +174,44 @@ describe("política «otra persona» (EN-OPS-10 del harness)", () => {
     const sinTrailer: Commit = { commit: { message: "feat: x" }, author: APP, committer: { login: "web-flow", type: "Bot" } };
     const deOtraApp: Commit = { ...commitDelHarness("luis-gil"), author: { login: "otra-app[bot]", type: "Bot" } };
     expect((await otraPersona([aprueba("ana-lopez")], [sinTrailer, deOtraApp])).codigo).toBe(1);
+  });
+
+  describe("la PR del plan: la abre la App con el commit de quien subió la rama (harness#1527)", () => {
+    const PLAN = { head: { sha: CABEZA, ref: "plan/prestamos" }, body: "Plan de la iniciativa.\n\nLanzado por @ana-lopez.\n" };
+    const MENSAJE_PLAN = "chore: plan de la iniciativa «prestamos»\n\nDiverger-Rol: Planificación\nDiverger-Iniciado-por: ana-lopez";
+    const delPlan: Commit = { commit: { message: MENSAJE_PLAN }, author: { login: "ana-lopez" }, committer: { login: "ana-lopez" } };
+
+    it("aprobada por otra persona, pasa; por quien la subió o sin aprobar, falla", async () => {
+      const r = await otraPersona([aprueba("luis-gil")], [delPlan], PLAN);
+      expect(r.salida).toContain("Aprobada por @luis-gil, distinta de quien lanzó el harness (@ana-lopez)");
+      expect(r.codigo).toBe(0);
+      for (const revisiones of [[aprueba("ana-lopez")], []]) {
+        const mal = await otraPersona(revisiones, [delPlan], PLAN);
+        expect(mal.codigo).toBe(1);
+        expect(mal.salida).toContain(MENSAJE);
+      }
+    });
+
+    it("firmar el commit con el nombre de otra persona no deja aprobarla a quien la lanzó", async () => {
+      // Ana pone a luis-gil como autor y en el trailer; la descripción que escribió el workflow dice que la lanzó ella.
+      const falso: Commit = { commit: { message: MENSAJE_PLAN.replace("ana-lopez", "luis-gil") }, author: { login: "luis-gil" },
+        committer: { login: "luis-gil" } };
+      expect((await otraPersona([aprueba("ana-lopez")], [falso], PLAN)).codigo).toBe(1);
+      expect((await otraPersona([aprueba("luis-gil")], [falso], PLAN)).codigo).toBe(1);
+      expect((await otraPersona([aprueba("marta-ruiz")], [falso], PLAN)).codigo).toBe(0);
+    });
+
+    it("sin «Lanzado por» en la descripción, o con un commit de una App sin quien la lanzó, falla", async () => {
+      expect((await otraPersona([aprueba("luis-gil")], [delPlan], { ...PLAN, body: "Plan." })).codigo).toBe(1);
+      const deApp: Commit = { commit: { message: "chore: plan" }, author: APP };
+      expect((await otraPersona([aprueba("luis-gil")], [delPlan, deApp], PLAN)).codigo).toBe(1);
+    });
+
+    it("solo vale para la rama del plan: en la de una tarea, los commits tienen que ser de la App", async () => {
+      const r = await otraPersona([aprueba("luis-gil")], [delPlan], { ...PLAN, head: { sha: CABEZA, ref: "diverger/prestamos/TA-004" } });
+      expect(r.codigo).toBe(1);
+      expect(r.salida).toContain("ningún commit suyo dice quién lanzó el harness");
+    });
   });
 
   it("si la API falla, falla", async () => {
