@@ -150,6 +150,13 @@ describe("las actualizaciones aplazadas", () => {
     expect(npm?.ignore).toContainEqual({ "dependency-name": "@types/node", "update-types": ["version-update:semver-major"] });
   });
 
+  // harness#1523: una aplicación recién creada recibía una PR de TypeScript 7 que npm no puede instalar, y su issue.
+  it("Dependabot no propone versiones mayores de TypeScript, y sí las menores y los parches", () => {
+    const npm = dependabot.updates.find((u) => u["package-ecosystem"] === "npm");
+    expect(npm?.ignore?.filter((i) => i["dependency-name"] === "typescript")).toEqual([
+      { "dependency-name": "typescript", "update-types": ["version-update:semver-major"] }]);
+  });
+
   it("lee el paquete y las versiones del título de la PR", () => {
     expect(actualizacionDeTitulo("chore(deps): bump typescript from 5.9.3 to 7.1.2")).toEqual(
       { paquete: "typescript", desde: "5.9.3", hasta: "7.1.2" });
