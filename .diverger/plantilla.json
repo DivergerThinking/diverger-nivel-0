@@ -1,6 +1,6 @@
 {
   "repository": "DivergerThinking/diverger-golden-path",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "paths": [
     ".diverger/plantilla.json",
     ".github",

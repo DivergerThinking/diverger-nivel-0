@@ -59,7 +59,7 @@ describe("forma de diverger-plan.yml", () => {
       expect(job.steps.some((p) => p.uses?.startsWith("actions/checkout@"))).toBe(false);
       for (const p of job.steps) expect(p.run ?? "").not.toMatch(/\$\{\{/);
     }
-    expect(ABRIR.steps[0]?.run).toContain('"$RAMA" =~ ^plan/[a-z0-9]+(-[a-z0-9]+)*$');
+    expect(ABRIR.steps[0]?.run).toContain('[[ "$RAMA" == diverger-setup || "$RAMA" =~ ^plan/[a-z0-9]+(-[a-z0-9]+)*$ ]]');
     expect(ABRIR.steps[0]?.run).toContain('"$SUBIDA_POR" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$');
   });
 
@@ -80,6 +80,68 @@ describe("forma de diverger-plan.yml", () => {
   it("el bucle admite las entradas con quien subió el plan y con el identificador de la ejecución", () => {
     expect(BUCLE.on.workflow_dispatch.inputs["lanzado-por"]).toMatchObject({ required: false, type: "string" });
     expect(BUCLE.on.workflow_dispatch.inputs.ejecucion).toMatchObject({ required: false, type: "string" });
+  });
+});
+
+// El job que abre la PR, con un gh de mentira que apunta lo que se le pide y la descripción de la PR (harness#1526).
+const GH_ABRIR = `#!/usr/bin/env bash
+echo "$*" >> "$GH_PEDIDO"
+case "$1 $2" in
+  "pr list") echo "$GH_ABIERTA" ;;
+  "pr create") cp "$RUNNER_TEMP/pr.md" "$RUNNER_TEMP/descripcion"; echo "https://github.com/DivergerThinking/app-de-prueba/pull/7" ;;
+  "pr merge") : ;;
+  *) echo "gh inesperado: $*" >&2; exit 2 ;;
+esac
+`;
+
+describe.skipIf(process.platform === "win32")("abrir la PR con la identidad del harness", () => {
+  let carpeta = "";
+  beforeEach(() => {
+    carpeta = mkdtempSync(join(tmpdir(), "diverger-abrir-"));
+    writeFileSync(join(carpeta, "gh"), GH_ABRIR);
+    chmodSync(join(carpeta, "gh"), 0o755);
+  });
+  afterEach(() => {
+    rmSync(carpeta, { recursive: true, force: true });
+  });
+
+  function paso(numero: number, rama: string, abierta = ""): { codigo: number | null; pedido: string; descripcion: string } {
+    const r = spawnSync("bash", ["-c", ABRIR.steps.at(numero)?.run ?? "exit 9"], { encoding: "utf8", env: {
+      PATH: `${carpeta}:${process.env.PATH ?? ""}`, RUNNER_TEMP: carpeta, GITHUB_STEP_SUMMARY: join(carpeta, "resumen"),
+      GITHUB_REPOSITORY: "DivergerThinking/app-de-prueba", GH_PEDIDO: join(carpeta, "pedido"), GH_ABIERTA: abierta,
+      RAMA: rama, BASE: "main", LANZADO_EN: "main", SUBIDA_POR: "joselcs" } });
+    const leer = (nombre: string): string => existsSync(join(carpeta, nombre)) ? readFileSync(join(carpeta, nombre), "utf8") : "";
+    return { codigo: r.status, pedido: leer("pedido"), descripcion: leer("descripcion") };
+  }
+
+  it("admite la rama del plan y la del setup, y ninguna otra", () => {
+    for (const rama of ["plan/prestamos", "plan/prestamos-2", "diverger-setup"]) expect(paso(0, rama).codigo, rama).toBe(0);
+    for (const rama of ["diverger-setup-2", "x/diverger-setup", "diverger-setup; id", "main", "plan/"]) {
+      expect(paso(0, rama).codigo, rama).toBe(1);
+    }
+  });
+
+  it("la PR del setup dice quién lo lanzó y se queda sin auto-merge: la integra una persona", () => {
+    const { codigo, pedido, descripcion } = paso(-1, "diverger-setup");
+    expect(codigo).toBe(0);
+    expect(pedido).toContain("--head diverger-setup --title chore: setup de Diverger");
+    expect(pedido).not.toContain("pr merge");
+    expect(descripcion).toContain("`/diverger:setup`");
+    expect(descripcion).toContain("\nLanzado por @joselcs.\n");
+  });
+
+  it("la PR del plan sigue activando el auto-merge", () => {
+    const { codigo, pedido, descripcion } = paso(-1, "plan/prestamos");
+    expect(codigo).toBe(0);
+    expect(pedido).toContain("--title chore: plan de la iniciativa «prestamos»");
+    expect(pedido).toContain("pr merge https://github.com/DivergerThinking/app-de-prueba/pull/7");
+    expect(descripcion).toContain("Lanzado por @joselcs.");
+  });
+
+  it("con la PR ya abierta, no abre otra", () => {
+    const { codigo, pedido } = paso(-1, "diverger-setup", "https://github.com/DivergerThinking/app-de-prueba/pull/3");
+    expect(codigo).toBe(0);
+    expect(pedido).not.toContain("pr create");
   });
 });
 

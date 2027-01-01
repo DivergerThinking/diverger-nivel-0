@@ -13,6 +13,10 @@ run-name: diverger-plan ${{ github.event.pull_request.head.ref || inputs.rama }}
 #   del plan lleva el trailer «Diverger-Lanzar: <iniciativa>», que pone launch_unattended: es la persona quien pidió
 #   lanzar, con el permiso que Claude Code le pide para esa herramienta. Una rama plan/ subida a mano no lanza nada.
 #
+# También abre la PR de /diverger:setup, desde la rama diverger-setup, por la misma razón (harness#1526): con una
+# aprobación obligatoria, quien trabaja solo no podía integrarla. Esa PR se queda sin auto-merge, la integra una persona,
+# y no lanza nada. Su título y su descripción los completa después la sesión que lanzó el setup.
+#
 # Se lanza en la rama base y no con el push de plan/** (harness#1153). Con un push, GitHub ejecuta la versión del
 # workflow que viene en la rama subida: quien tuviera escritura podía subir una rama plan/x con este fichero cambiado y
 # llevarse la clave de la App, con la que se firman tokens de todos los repositorios donde está instalada. Así, el job
@@ -27,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       rama:
-        description: "Rama del plan que subió launch_unattended (plan/<iniciativa>)"
+        description: "Rama del plan que subió launch_unattended (plan/<iniciativa>), o diverger-setup"
         required: true
         type: string
   pull_request:
@@ -53,7 +57,7 @@ jobs:
       - name: Validar la rama y quién la sube
         run: |
           fallar() { echo "::error::$1"; exit 1; }
-          [[ "$RAMA" =~ ^plan/[a-z0-9]+(-[a-z0-9]+)*$ ]] || fallar "La rama «$RAMA» no es la del plan de una iniciativa (plan/<iniciativa>)"
+          [[ "$RAMA" == diverger-setup || "$RAMA" =~ ^plan/[a-z0-9]+(-[a-z0-9]+)*$ ]] || fallar "La rama «$RAMA» no es la del plan de una iniciativa (plan/<iniciativa>) ni la del setup (diverger-setup)"
           [[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || fallar "La rama base no es válida"
           [ "$LANZADO_EN" = "$BASE" ] || fallar "Se lanza en la rama base ($BASE), no en $LANZADO_EN: solo así corre el workflow de $BASE"
           [[ "$SUBIDA_POR" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || fallar "La rama la ha subido $SUBIDA_POR, que no es una persona"
@@ -66,7 +70,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Abrir la PR del plan
+      - name: Abrir la PR
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
@@ -75,7 +79,20 @@ jobs:
           abierta=$(gh pr list -R "$repo" --head "$RAMA" --base "$BASE" --state open --json url --jq '.[0].url // ""') \
             || fallar "No se han podido leer las PR de $RAMA"
           if [ -n "$abierta" ]; then
-            echo "La PR del plan ya está abierta: $abierta" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "La PR de $RAMA ya está abierta: $abierta" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$RAMA" = diverger-setup ]; then
+            {
+              echo "Lo deja el setup de Diverger (\`/diverger:setup\`): lo que comparten las personas del equipo y sus agentes desde la primera sesión. La abre la identidad del harness para que quien lanzó el setup pueda aprobarla: nadie puede aprobar una PR propia (harness#1526)."
+              echo
+              echo "Lanzado por @$SUBIDA_POR."
+            } > "$RUNNER_TEMP/pr.md"
+            url=$(gh pr create -R "$repo" --base "$BASE" --head "$RAMA" \
+              --title "chore: setup de Diverger" --body-file "$RUNNER_TEMP/pr.md") \
+              || fallar "No se ha podido abrir la PR desde $RAMA"
+            # Sin auto-merge: cambia las instrucciones y los permisos de los agentes, y la integra una persona.
+            echo "PR del setup abierta: $url" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           iniciativa="${RAMA#plan/}"
