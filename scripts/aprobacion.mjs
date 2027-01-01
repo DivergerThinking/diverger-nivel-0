@@ -15,6 +15,10 @@ export const CHECK = "otra-persona";
 export const MAX_COMMITS = 250; // Lo más que devuelve la API de los commits de una PR.
 const INICIADO_POR = /^Diverger-Iniciado-por:[ \t]*([A-Za-z0-9][A-Za-z0-9-]{0,38})[ \t]*$/gim;
 
+// La rama del plan de una iniciativa y quien la lanzó, según la descripción que escribe diverger-plan.yml.
+const RAMA_DEL_PLAN = /^plan\/[a-z0-9]+(-[a-z0-9]+)*$/;
+const LANZADO_POR = /^Lanzado por @([A-Za-z0-9][A-Za-z0-9-]{0,38})\.[ \t]*\r?$/gm;
+
 const deApp = (usuario) => esBot(usuario?.login) || usuario?.type === "Bot";
 
 export const ACTIONS = 15368; // La integración de GitHub Actions, la que fija aplicar-politica.sh al check.
@@ -51,6 +55,24 @@ export function lanzadores(commits, pr) {
   return logins;
 }
 
+/** Quiénes lanzaron el harness en la PR del plan (harness#1527). La abre la App, pero el commit es de la persona que subió
+ * la rama con launch_unattended, así que ningún commit es de la App. Son quien dice la descripción, que pone el workflow
+ * con el actor que da GitHub, y quien dicen los trailers; los autores de los commits quedan excluidos aparte. Vacío si no es
+ * la rama de un plan, si la descripción no lo dice o si hay algún commit de una App: ahí vale la regla de lanzadores. */
+export function lanzadoresDelPlan(commits, pr) {
+  if (!deApp(pr?.user) || !RAMA_DEL_PLAN.test(pr?.head?.ref ?? "") || commits.some((c) => deApp(c?.author))) return new Set();
+  const descripcion = [...String(pr?.body ?? "").matchAll(LANZADO_POR)].map((c) => c[1].toLowerCase());
+  if (descripcion.length === 0) return new Set();
+  const trailers = commits.flatMap((c) => [...String(c?.commit?.message ?? "").matchAll(INICIADO_POR)].map((m) => m[1].toLowerCase()));
+  return new Set([...descripcion, ...trailers]);
+}
+
+/** Quiénes lanzaron el harness en esta PR, sea de una tarea o de un plan. */
+function responsables(commits, pr) {
+  const quienes = lanzadores(commits, pr);
+  return quienes.size ? quienes : lanzadoresDelPlan(commits, pr);
+}
+
 /** Las personas que hicieron algún commit de la PR, como autoras o con el push: su aprobación tampoco cuenta. */
 export function autores(commits) {
   const logins = new Set();
@@ -82,7 +104,7 @@ export function aprobadores(revisiones, cabeza) {
 
 /** Los que podrían aprobarla: aprobadores que no lanzaron el harness ni hicieron commits de la PR. */
 export function candidatos({ pr, commits, revisiones }) {
-  const excluidos = new Set([...lanzadores(commits, pr), ...autores(commits)]);
+  const excluidos = new Set([...responsables(commits, pr), ...autores(commits)]);
   return aprobadores(revisiones, pr?.head?.sha).filter((login) => !excluidos.has(login));
 }
 
@@ -104,7 +126,7 @@ export function decidir({ reglas, pr, commits, revisiones, permisos = {} }) {
   if (deApp(pr?.user) && commits.some((commit) => !commit?.author?.login)) {
     return { ok: false, mensaje: `Un commit de la PR no tiene autor reconocido en GitHub: ${MENSAJE}` };
   }
-  const quienes = lanzadores(commits, pr);
+  const quienes = responsables(commits, pr);
   if (quienes.size === 0) {
     // La abre una GitHub App, como la identidad del harness, y no dice quién la lanzó: no se sabe a quién excluir.
     if (deApp(pr?.user)) {

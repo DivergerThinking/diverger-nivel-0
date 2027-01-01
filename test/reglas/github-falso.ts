@@ -27,7 +27,7 @@ export interface Datos {
   reglas?: unknown[];
   /** Las PR por número, con su descripción actual (EN-OPS-07) y, para la política «otra persona» (EN-OPS-10), sus
    * commits y sus revisiones. */
-  prs?: Record<string, { body: string | null; user?: { login: string; type?: string }; head?: { sha: string };
+  prs?: Record<string, { body: string | null; user?: { login: string; type?: string }; head?: { sha: string; ref?: string };
     /** Cuántos commits tiene, como lo da la API, y la lista que devuelve /commits. */
     commits?: number; listaDeCommits?: { commit: { message: string }; author?: { login: string; type?: string } | null;
       committer?: { login: string; type?: string } | null }[];
